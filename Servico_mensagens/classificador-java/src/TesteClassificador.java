@@ -1,16 +1,14 @@
 /*
- * Descricao: testes simples do classificador e do filtro do coletor.
+ * Descricao: testes simples do classificador.
  *            Nao precisa do RabbitMQ rodando, so testa a logica das palavras-chave.
  *            Fiz sem JUnit pra nao precisar de mais lib.
  * Autores: Pedro Conrado, Ruan Azevedo, Davi Minakawa
  * Data de criacao: 02/12/2026
  * Atualizacoes:
  *     02/12/2026 - versao inicial
+ *     02/12/2026 - tirei os testes do coletor, agora ele e em python
  */
 
-import com.google.gson.JsonParser;
-
-import java.util.List;
 import java.util.Objects;
 
 public class TesteClassificador {
@@ -44,18 +42,11 @@ public class TesteClassificador {
         conferir("basquete", "basquete", Classificador.classificarTweet("Enterrada no NBB"));
         conferir("sem topico vira null", null, Classificador.classificarTweet("Que jogo chato hoje"));
         conferir("nao pega pedaco de palavra", null, Classificador.classificarTweet("Viagem marcada pra setembro"));
+        conferir("ganha o topico com mais palavras", "volei",
+                Classificador.classificarTweet("Gol de placa? nao, foi saque, bloqueio e cortada no volei"));
 
-        List<String> palavrasColeta = Coletor.montarPalavrasColeta();
-        conferir("coletor ignora assunto fora", false,
-                Coletor.tweetInteressa(Configuracao.normalizarTexto("Fiz um bolo de cenoura"), palavrasColeta));
-        conferir("coletor aceita palavra geral", true,
-                Coletor.tweetInteressa(Configuracao.normalizarTexto("Que jogo chato"), palavrasColeta));
-
-        Tweet tweetApi = Coletor.preprocessarTweet(JsonParser.parseString(
-                "{\"id\": 7, \"user\": {\"screen_name\": \"fulano\"}, \"full_text\": \"  Gol   do time \"}").getAsJsonObject());
-        conferir("formato da api: usuario", "fulano", tweetApi.getUsuario());
-        conferir("formato da api: texto", "Gol do time", tweetApi.getTexto());
-        conferir("formato da api: id", "7", tweetApi.getId());
+        Tweet tweet = Tweet.deBytes("{\"id\":\"1\",\"usuario\":\"ana\",\"texto\":\"oi\"}".getBytes());
+        conferir("le json q vem do coletor python", "ana", tweet.getUsuario());
 
         System.out.println(totalFalhas == 0 ? "\ntodos os testes passaram" : "\nfalhas: " + totalFalhas);
         if (totalFalhas > 0) {

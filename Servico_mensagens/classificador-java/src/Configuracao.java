@@ -1,12 +1,14 @@
 /*
- * Descricao: configuracoes q todo mundo usa (coletor, classificador e assinante).
- *            Aq fica o endereco do RabbitMQ, o nome da fila, da exchange de topicos
- *            e as palavras-chave de cada topico. Tb tem os metodos q abrem a conexao
- *            e criam a fila/exchange.
+ * Descricao: configuracoes do classificador. Aq fica o endereco do RabbitMQ, o nome
+ *            da fila, da exchange de topicos e as palavras-chave de cada topico.
+ *            Os nomes da fila e da exchange tem q ser iguais aos do coletor (python)
+ *            e do assinante (typescript). Tb tem os metodos q abrem a conexao e
+ *            criam a fila/exchange.
  * Autores: Pedro Conrado, Ruan Azevedo, Davi Minakawa
  * Data de criacao: 02/12/2026
  * Atualizacoes:
  *     02/12/2026 - versao inicial
+ *     02/12/2026 - tirei as coisas do coletor e do assinante, agora sao em python e typescript
  */
 
 import com.rabbitmq.client.Channel;
@@ -34,9 +36,6 @@ public final class Configuracao {
     // exchange do tipo topic onde o classificador publica (passo 4 da figura)
     public static final String EXCHANGE_TOPICOS = "tweets.topicos";
 
-    // prefixo da fila de cada assinante, ex: assinante.pedro
-    public static final String PREFIXO_FILA_ASSINANTE = "assinante.";
-
     // palavras-chave de cada topico, usadas pelo classificador
     // tudo minusculo e sem acento pq o texto do tweet e normalizado antes
     public static final Map<String, List<String>> PALAVRAS_POR_TOPICO = new LinkedHashMap<>();
@@ -53,12 +52,6 @@ public final class Configuracao {
                 "basquete", "nba", "nbb", "cesta", "enterrada", "rebote", "garrafao",
                 "arremesso", "triplo", "lance livre"));
     }
-
-    // palavras q o coletor usa pra pegar tweets de esporte em geral junto com as de cima.
-    // assim alguns passam no coletor mas o classificador nao acha topico e descarta
-    public static final List<String> PALAVRAS_GERAIS_COLETA = List.of(
-            "jogo", "partida", "campeonato", "placar", "torcida", "time", "rodada",
-            "final", "esporte");
 
     private Configuracao() {
         // so tem coisa estatica, nao precisa instanciar
@@ -78,7 +71,7 @@ public final class Configuracao {
 
     /**
      * Deixa o texto minusculo, sem acento e sem espaco sobrando.
-     * Uso isso no coletor e no classificador pra comparar palavra-chave.
+     * Uso isso pra comparar palavra-chave sem me preocupar com acento.
      *
      * @param texto texto original do tweet
      * @return texto normalizado
@@ -107,7 +100,7 @@ public final class Configuracao {
 
     /**
      * Cria a fila de tweets e a exchange de topicos se ainda nao existirem.
-     * Todo mundo chama isso, entao tanto faz a ordem q sobe os programas.
+     * O coletor e o assinante tb declaram a mesma coisa, entao tanto faz a ordem q sobe os programas.
      *
      * @param canal canal aberto no rabbit
      * @throws IOException se o rabbit recusar a declaracao
