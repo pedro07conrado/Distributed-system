@@ -10,6 +10,7 @@ Os exercícios estão organizados pelo protocolo de comunicação:
 - [WebSocket — Monitoramento de hosts](websocket/README.md)
 - [RED — Gerenciamento de filmes com TCP e Protocol Buffers](red-filmes/README.md)
 - [RPC — Gerenciamento de filmes com gRPC, Python e Java](RPC/README.md)
+- [Serviço de Mensagens — Notificação de tweets com RabbitMQ e Java](Servico_mensagens/README.md)
 
 O código foi separado em classes pequenas para facilitar a leitura e a discussão do fluxo.
 

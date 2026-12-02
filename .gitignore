@@ -33,3 +33,8 @@ node_modules/
 red-filmes/.runtime/
 red-filmes/sampledata.archive
 red-filmes/.env
+
+
+# Servico de mensagens: classes compiladas fora, jars da lib entram no repo
+Servico_mensagens/out/
+!Servico_mensagens/lib/*.jar
