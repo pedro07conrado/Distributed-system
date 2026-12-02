@@ -1,0 +1,18 @@
+[
+  {"id": 1, "usuario": "torcedor_rubro", "texto": "Que golaço do Flamengo no fim do jogo! Brasileirão pegando fogo", "data": "2026-11-30T21:10:00"},
+  {"id": 2, "usuario": "voleibr", "texto": "Seleção feminina de vôlei vence o tie-break com bloqueio decisivo da central", "data": "2026-11-30T19:02:00"},
+  {"id": 3, "usuario": "maria_cozinha", "texto": "Fiz um bolo de cenoura com cobertura de chocolate hoje, ficou ótimo", "data": "2026-11-30T15:44:00"},
+  {"id": 4, "usuario": "nbbfan", "texto": "Enterrada absurda no NBB ontem, e o rebote no último segundo decidiu", "data": "2026-11-30T23:30:00"},
+  {"id": 5, "usuario": "palestrino", "texto": "Palmeiras precisa de um atacante novo, o goleiro salvou de novo na Libertadores", "data": "2026-12-01T10:12:00"},
+  {"id": 6, "usuario": "zezinho", "texto": "Que jogo chato hoje, nem vale a pena comentar", "data": "2026-12-01T11:00:00"},
+  {"id": 7, "usuario": "superliga_oficial", "texto": "Superliga: levantadora faz grande partida e o saque viagem garante o set", "data": "2026-12-01T20:15:00"},
+  {"id": 8, "usuario": "dev_pedro", "texto": "Terminando o trabalho de sistemas distribuídos com RabbitMQ", "data": "2026-12-01T22:00:00"},
+  {"id": 9, "usuario": "var_polemico", "texto": "VAR anulou o gol por impedimento, pênalti não marcado no segundo tempo", "data": "2026-12-01T22:40:00"},
+  {"id": 10, "usuario": "corneta", "texto": "A torcida lotou o estádio pra final do campeonato", "data": "2026-12-02T08:20:00"},
+  {"id": 11, "usuario": "basquetebr", "texto": "Arremesso de três no estouro do cronômetro, basquete é demais", "data": "2026-12-02T09:05:00"},
+  {"id": 12, "usuario": "libero10", "texto": "O líbero fez defesas incríveis e a ponteira fechou com uma cortada no vôlei de praia", "data": "2026-12-02T09:30:00"},
+  {"id": 13, "usuario": "clima_pr", "texto": "Previsão de chuva forte em Campo Mourão no fim de semana", "data": "2026-12-02T10:00:00"},
+  {"id": 14, "usuario": "timao_sempre", "texto": "Corinthians avança na Copa do Brasil com gol de cabeça do zagueiro após escanteio", "data": "2026-12-02T10:45:00"},
+  {"id": 15, "usuario": "geral_esportes", "texto": "Rodada do fim de semana teve placar apertado em todos os esportes", "data": "2026-12-02T11:10:00"},
+  {"id": 16, "user": {"screen_name": "formato_api"}, "full_text": "Lance livre convertido e a NBA tem nova surpresa da temporada", "created_at": "Wed Dec 02 12:00:00 +0000 2026"}
+]
