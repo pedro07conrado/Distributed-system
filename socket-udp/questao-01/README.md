@@ -43,10 +43,10 @@ Cada datagrama contém exatamente estes campos, nesta ordem. Textos são UTF-8 e
 | Tamanho da mensagem | 1 byte: `0` a `255` |
 | Mensagem | Tamanho indicado |
 
-O receptor de ECHO devolve o mesmo datagrama ao endereço e porta de origem. O emissor usa o conteúdo aleatório para reconhecer a resposta e evitar um ciclo de respostas.
+O receptor de ECHO devolve o mesmo datagrama ao endereço e porta de origem. O emissor usa o conteúdo aleatório para reconhecer a resposta e evitar um ciclo de respostas. Se a resposta não voltar em 10 segundos, o cliente mostra `usuario inativo`. URLs (tipo 3) são validadas antes do envio (`http`, `https` ou `ftp`); uma URL inválida não é enviada. Os comandos aceitam maiúsculas ou minúsculas.
 
 ## Protocolo TCP opcional de presença
 
 Cada linha termina em `\n`. O cliente abre uma conexão e envia `JOIN <apelido-base64> <porta-udp>`. O servidor responde `OK` ou `ERROR motivo`. Após cada entrada ou saída, envia a cada cliente `PEERS <quantidade>` e em seguida essa quantidade de linhas `PEER <apelido-base64> <ip> <porta-udp>`. Base64 evita ambiguidades com espaços e caracteres Unicode. A conexão permanece aberta enquanto o usuário está online; as mensagens de chat não passam pelo servidor.
 
-Após compilar o servidor, `node test/integration.js` verifica as mensagens, o ECHO e a atualização da lista ao sair.
+Após compilar o servidor, `node test/integration.js` verifica as mensagens, o ECHO (ativo e inativo), a recusa de URL inválida e a atualização da lista ao sair.

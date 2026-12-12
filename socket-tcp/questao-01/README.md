@@ -58,7 +58,9 @@ Cada solicitação é **uma String UTF** no formato de `DataOutputStream.writeUT
 | `GETDIRS` | Contagem como String UTF, seguida de uma String UTF por diretório. |
 | `EXIT` | Encerra a conexão, sem resposta. |
 
-Antes de um `CONNECT` válido, os outros comandos retornam `ERROR`. Caminhos fora da área do usuário retornam `ERROR`. O servidor não envia o caminho físico do computador; `/` significa a pasta particular do usuário.
+O nome do comando pode vir em maiúsculas ou minúsculas (`pwd`, `Chdir docs`). Antes de um `CONNECT` válido, os outros comandos retornam `ERROR`. Caminhos fora da área do usuário retornam `ERROR`. O servidor não envia o caminho físico do computador; `/` significa a pasta particular do usuário.
+
+Após compilar, `node test/integration.js` sobe o servidor e confere as respostas de todos os comandos.
 
 ## Arquivos principais
 

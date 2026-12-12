@@ -1,3 +1,15 @@
+/*
+ * Arquivo: integration.js
+ * Descricao: teste de integracao do upload UDP (questao 2). Sobe o UdpFileServer
+ *            numa pasta temporaria, envia quatro arquivos ao mesmo tempo (pequeno,
+ *            binario de 4 KB, um de 4 MB e um vazio), reenvia um deles com outro
+ *            conteudo (tem que substituir) e confere se o que o servidor gravou e
+ *            identico ao original.
+ * Autor: Pedro Conrado
+ * Data de criacao: 07/10/2026
+ * Atualizacoes: 12/10/2026
+ */
+
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
@@ -10,6 +22,11 @@ const root = path.resolve(__dirname, '..');
 const classpath = path.join(root, 'out');
 const client = path.join(root, 'client', 'client.js');
 
+/**
+ * Descobre uma porta UDP livre: abre uma porta qualquer, anota o numero e fecha.
+ *
+ * @returns {Promise<number>} numero da porta UDP que estava livre
+ */
 async function freePort() {
   const socket = dgram.createSocket('udp4');
   await new Promise(resolve => socket.bind(0, '127.0.0.1', resolve));
@@ -18,6 +35,14 @@ async function freePort() {
   return port;
 }
 
+/**
+ * Roda o client.js pra enviar um arquivo e espera ele terminar.
+ *
+ * @param {string} file caminho do arquivo a enviar
+ * @param {number} port porta UDP do servidor
+ * @returns {Promise<string>} texto que o cliente escreveu; rejeita com Error
+ *          (contendo esse texto) se o cliente terminar com codigo diferente de 0
+ */
 function run(file, port) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [client, file, '127.0.0.1', String(port)], { cwd: root });
@@ -29,6 +54,13 @@ function run(file, port) {
   });
 }
 
+/**
+ * Executa o cenario do teste: cria os arquivos, sobe o servidor, envia todos em
+ * paralelo e compara cada um com o original. No final sempre para o servidor e
+ * apaga a pasta temporaria.
+ *
+ * @returns {Promise<void>} rejeita se o servidor nao iniciar ou algum arquivo diferir
+ */
 async function main() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'udp-upload-test-'));
   const port = await freePort();
@@ -44,9 +76,14 @@ async function main() {
       ['small.txt', Buffer.from('Arquivo de 100 bytes.\n'.padEnd(100, 'x'))],
       ['binary.bin', crypto.randomBytes(4096)],
       ['large.bin', crypto.randomBytes(4 * 1024 * 1024)],
+      ['empty.txt', Buffer.alloc(0)],
     ];
     for (const [name, data] of files) await fs.writeFile(path.join(dir, name), data);
     await Promise.all(files.map(([name]) => run(path.join(dir, name), port)));
+    // reenvia o small.txt com outro conteudo: o servidor deve substituir o antigo
+    files[0][1] = Buffer.from('conteudo novo do small.txt');
+    await fs.writeFile(path.join(dir, 'small.txt'), files[0][1]);
+    await run(path.join(dir, 'small.txt'), port);
     for (const [name, data] of files) {
       const received = await fs.readFile(path.join(dir, 'server-data', name));
       assert.deepEqual(received, data, `${name} difere do original`);

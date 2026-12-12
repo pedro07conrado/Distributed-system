@@ -36,7 +36,7 @@ GETFILESLIST
 EXIT
 ```
 
-Abra outro cliente para conferir que ambos veem os mesmos arquivos. `ADDFILE` envia o nome do arquivo local e seus bytes; se o nome já existir no servidor, retorna `ERROR`. `GETFILE` salva o arquivo em `downloads/`. O servidor guarda os arquivos em `server-data/` e registra as ações em `logs/server.log`. Essas três pastas são criadas quando necessárias e estão no `.gitignore`.
+Abra outro cliente para conferir que ambos veem os mesmos arquivos. Os comandos podem ser digitados em maiúsculas ou minúsculas. `ADDFILE` envia o nome do arquivo local e seus bytes; se o nome já existir no servidor, o arquivo é substituído. `GETFILE` salva o arquivo em `downloads/`. O servidor guarda os arquivos em `server-data/` e registra as ações em `logs/server.log`. Essas três pastas são criadas quando necessárias e estão no `.gitignore`.
 
 ## Formato das mensagens
 
@@ -62,7 +62,7 @@ Os comandos usam os números `1=ADDFILE`, `2=DELETE`, `3=GETFILESLIST`, `4=GETFI
 - **GETFILESLIST:** envia somente o cabeçalho, com nome vazio. Se houver sucesso, a resposta acrescenta 2 bytes com a quantidade de arquivos. Para cada arquivo, acrescenta 1 byte com o tamanho do nome e os bytes do nome.
 - **GETFILE:** envia somente o cabeçalho da solicitação. Se houver sucesso, a resposta acrescenta 4 bytes com o tamanho do arquivo e depois os bytes do arquivo.
 
-O código envia e recebe os dados dos arquivos **byte a byte**, como pede o enunciado. O tamanho de arquivo ocupa 4 bytes sem sinal: de 1 a `4.294.967.295` bytes. Arquivos vazios retornam `ERROR`, pois o intervalo do enunciado começa em 1 byte. `EXIT` é só uma instrução do cliente de terminal para fechar a conexão; não faz parte dos quatro comandos binários.
+O código envia e recebe os dados dos arquivos **byte a byte**, como pede o enunciado, sobre streams com buffer (no Java, `BufferedInputStream`/`BufferedOutputStream`; no cliente, `BufferedFileReader`/`BufferedByteWriter`), para não fazer uma chamada de rede ou de disco por byte. Uma requisição com tipo ou comando inválido recebe `ERROR` e a conexão é fechada. O tamanho de arquivo ocupa 4 bytes sem sinal: de 1 a `4.294.967.295` bytes. Arquivos vazios retornam `ERROR`, pois o intervalo do enunciado começa em 1 byte. `EXIT` é só uma instrução do cliente de terminal para fechar a conexão; não faz parte dos quatro comandos binários.
 
 ## Onde ler o código
 
@@ -72,5 +72,7 @@ O código envia e recebe os dados dos arquivos **byte a byte**, como pede o enun
 4. `client/client.js` interpreta o que você digita e transfere arquivos.
 
 Os arquivos são identificados apenas por nome, sem subdiretórios. Isso mantém o exemplo simples e impede que um nome como `../outro-arquivo` acesse conteúdo fora da pasta do servidor.
+
+Após compilar, `node test/integration.js` sobe o servidor numa pasta temporária e testa os quatro comandos, a substituição de arquivo, um download de 1 MB comparado byte a byte e uma requisição inválida.
 
 Para estudar, comece por `FileServer.java` e depois pelo método `run()` de `FileClientHandler.java`. No cliente, comece por `main()`; as funções `addFile()`, `listFiles()`, `getFile()` e `deleteFile()` correspondem aos quatro comandos do enunciado.

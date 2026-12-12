@@ -1,3 +1,15 @@
+/*
+ * Arquivo: PeerRegistry.java
+ * Descricao: servidor TCP de registro (lista de peers) do chat P2P da questao 1.
+ *            Cada cliente se registra com "JOIN apelido porta", e o servidor
+ *            manda a lista de quem esta online (apelido, IP e porta UDP) pra
+ *            todo mundo sempre que alguem entra ou sai. As mensagens do chat em
+ *            si vao direto entre os clientes por UDP, nao passam por aqui.
+ * Autor: Pedro Conrado
+ * Data de criacao: 05/10/2026
+ * Atualizacoes: 07/10/2026
+ */
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -9,11 +21,28 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * PeerRegistry: guarda quem esta conectado e avisa todo mundo das mudancas. A
+ * conexao TCP aberta e o que indica que o cliente esta presente; quando ela
+ * fecha, o cliente sai da lista.
+ */
 public class PeerRegistry {
     private static final Map<String, Client> clients = new HashMap<>();
 
+    /**
+     * Client: dados de um cliente registrado (conexao TCP, canal de escrita, IP e
+     * porta UDP onde ele recebe mensagens do chat).
+     */
     private record Client(Socket socket, PrintWriter output, String host, int port) { }
 
+    /**
+     * Metodo principal. Abre o ServerSocket e cria uma thread pra cada cliente
+     * que conecta.
+     *
+     * @param args argumentos da linha de comando; args[0] (opcional) e a porta TCP,
+     *             se nao vier usa 9002
+     * @throws IOException se nao conseguir abrir a porta
+     */
     public static void main(String[] args) throws IOException {
         int port = args.length > 0 ? Integer.parseInt(args[0]) : 9002;
         try (ServerSocket server = new ServerSocket(port)) {
@@ -25,6 +54,14 @@ public class PeerRegistry {
         }
     }
 
+    /**
+     * Atende um cliente do comeco ao fim: le o "JOIN apelido(base64) portaUDP",
+     * valida o apelido (1 a 64 bytes UTF-8, nao vazio, sem repetir) e a porta,
+     * registra e manda a lista atualizada pra todos. Depois fica esperando a
+     * conexao fechar; ao fechar, remove o cliente e avisa os outros de novo.
+     *
+     * @param socket conexao TCP com o cliente que acabou de chegar
+     */
     private static void serve(Socket socket) {
         String nickname = null;
         try (socket;
@@ -71,6 +108,11 @@ public class PeerRegistry {
         }
     }
 
+    /**
+     * Manda pra cada cliente registrado a lista completa de peers: uma linha
+     * "PEERS n" e depois n linhas "PEER apelido(base64) ip portaUDP". Quem chama
+     * precisa estar com o lock de "clients" (synchronized).
+     */
     private static void broadcast() {
         for (Client client : clients.values()) {
             client.output().println("PEERS " + clients.size());
