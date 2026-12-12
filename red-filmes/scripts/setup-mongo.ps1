@@ -1,9 +1,19 @@
+<#
+ Arquivo: setup-mongo.ps1
+ Descricao: baixa o MongoDB e as Database Tools pra pasta .runtime, sobe o banco
+            e importa so a colecao sample_mflix.movies (se ela ainda estiver vazia).
+ Autor: Pedro Conrado Negreiro
+ Data de criacao: 19/11/2026
+ Atualizacoes: 27/11/2026
+#>
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $runtimePath = Join-Path $projectRoot '.runtime'
 $downloadPath = Join-Path $runtimePath 'downloads'
 New-Item -ItemType Directory -Path $downloadPath -Force | Out-Null
 
+# Baixa um arquivo (se ainda nao existir), continuando de onde parou se cair.
+# Parametros: $url = endereco do arquivo; $destination = caminho onde salvar.
 function Get-Download([string] $url, [string] $destination) {
     if (-not (Test-Path -LiteralPath $destination)) {
         $partialPath = $destination + '.part'
@@ -31,16 +41,17 @@ if (-not (Get-ChildItem -LiteralPath $toolsPath -Filter mongorestore.exe -Recurs
 
 & (Join-Path $PSScriptRoot 'start-mongo.ps1')
 $pythonPath = Join-Path $projectRoot '.venv\Scripts\python.exe'
-& $pythonPath -c "from pymongo import MongoClient; c=MongoClient('mongodb://127.0.0.1:27017',serverSelectionTimeoutMS=5000); print('Filmes existentes:',c.sample_mflix.movies.count_documents({})); raise SystemExit(0 if c.sample_mflix.movies.estimated_document_count() else 2)"
+$checkScript = Join-Path $PSScriptRoot 'check-mongo.py'
+& $pythonPath $checkScript count
 if ($LASTEXITCODE -eq 0) {
-    Write-Host 'A coleção movies já possui dados. A importação foi preservada.'
+    Write-Host 'A colecao movies ja tem dados, entao nao precisa importar de novo.'
     return
 }
-if ($LASTEXITCODE -ne 2) { throw 'Falha ao consultar o MongoDB local.' }
+if ($LASTEXITCODE -ne 2) { throw 'Nao foi possivel consultar o MongoDB local.' }
 
 Get-Download 'https://atlas-education.s3.amazonaws.com/sampledata.archive' $archivePath
 $restorePath = (Get-ChildItem -LiteralPath $toolsPath -Filter mongorestore.exe -Recurse | Select-Object -First 1).FullName
-# Importa somente os filmes. Não usa --drop e não importa usuários ou outras bases.
+# Importa so os filmes. Nao usa --drop e nao importa as outras colecoes.
 & $restorePath '--uri=mongodb://127.0.0.1:27017' "--archive=$archivePath" '--nsInclude=sample_mflix.movies' --stopOnError
-if ($LASTEXITCODE -ne 0) { throw 'Falha na importação. Verifique a saída do mongorestore.' }
-& $pythonPath -c "from pymongo import MongoClient; c=MongoClient('mongodb://127.0.0.1:27017'); print('Filmes importados:',c.sample_mflix.movies.count_documents({}))"
+if ($LASTEXITCODE -ne 0) { throw 'Falha na importacao. Veja a saida do mongorestore.' }
+& $pythonPath $checkScript count

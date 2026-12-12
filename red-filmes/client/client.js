@@ -1,172 +1,223 @@
-const fs = require("node:fs");
-const readline = require("node:readline/promises");
-const { Connection, Movie, Operation } = require("./connection");
+/*
+ * Arquivo: client.js
+ * Descricao: cliente de terminal (Node.js) do gerenciamento de filmes. Mostra
+ *            um menu, pergunta os dados campo a campo, envia o pedido pro
+ *            servidor (Protobuf via TCP) e mostra a resposta ou o erro.
+ *            Uso: node client/client.js [host] [porta]
+ * Autor: Pedro Conrado Negreiro
+ * Data de criacao: 19/11/2026
+ * Atualizacoes: 27/11/2026
+ */
 
-function usage() {
-  console.log(`Uso: node client/client.js [--host IP] [--port PORTA] [--json] [comando]
+const readline = require("node:readline");
+const { Connection, Operation } = require("./connection");
 
-Comandos:
-  listar [limite] [offset]
-  buscar <id>
-  criar <arquivo.json>
-  atualizar <id> <arquivo.json>
-  excluir <id>
-  ator <nome completo> [--limit N] [--offset N]
-  categoria <nome> [--limit N] [--offset N]
+const MENU = `
+========= Filmes Mflix =========
+1 - Cadastrar filme
+2 - Buscar filme por codigo
+3 - Atualizar filme
+4 - Excluir filme
+5 - Listar filmes por ator
+6 - Listar filmes por categoria
+0 - Sair
+================================`;
 
-Sem comando, abre um menu no terminal. --json imprime a resposta completa.`);
+/** Erro usado quando a entrada do teclado acaba (Ctrl+C / fim do arquivo). */
+class InputClosed extends Error {}
+
+/**
+ * Cria a funcao que pergunta algo e le uma linha do teclado.
+ *
+ * @returns {{ask: function(string): Promise<string>, close: function(): void}}
+ *          ask(pergunta) devolve o texto digitado (sem espacos nas pontas) e
+ *          lanca InputClosed se a entrada acabar; close() fecha o teclado
+ */
+function createKeyboard() {
+  const keyboard = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const lines = keyboard[Symbol.asyncIterator]();
+  return {
+    async ask(question) {
+      process.stdout.write(question);
+      const { value, done } = await lines.next();
+      if (done) throw new InputClosed();
+      return value.trim();
+    },
+    close: () => keyboard.close(),
+  };
 }
 
-function integer(value, name, min, max) {
-  if (!/^\d+$/.test(String(value))) throw new Error(`${name} deve ser um número inteiro.`);
-  const number = Number(value);
-  if (!Number.isSafeInteger(number) || number < min || number > max) {
-    throw new Error(`${name} deve estar entre ${min} e ${max}.`);
+/**
+ * Pergunta um numero inteiro. Enter vazio vale 0 (campo nao preenchido).
+ *
+ * @param {function(string): Promise<string>} ask funcao de pergunta
+ * @param {string} question texto da pergunta
+ * @returns {Promise<number>} numero digitado, ou 0 se ficar em branco
+ */
+async function askNumber(ask, question) {
+  while (true) {
+    const text = await ask(question);
+    if (text === "") return 0;
+    if (/^\d+$/.test(text)) return Number(text);
+    console.log("Digite um numero inteiro (ou deixe em branco).");
   }
-  return number;
 }
 
-function readMovie(filename) {
-  if (!filename) throw new Error("Informe o caminho do arquivo JSON.");
-  const movie = JSON.parse(fs.readFileSync(filename, "utf8").replace(/^\uFEFF/, ""));
-  if (!movie || typeof movie !== "object" || Array.isArray(movie)) {
-    throw new Error("O arquivo deve conter um objeto JSON.");
+/**
+ * Pergunta uma lista separada por virgula (ex: "Drama, Comedy").
+ *
+ * @param {function(string): Promise<string>} ask funcao de pergunta
+ * @param {string} question texto da pergunta
+ * @returns {Promise<string[]>} itens digitados, sem espacos e sem itens vazios
+ */
+async function askList(ask, question) {
+  return (await ask(question)).split(",").map((item) => item.trim()).filter(Boolean);
+}
+
+/**
+ * Pergunta os campos de um filme, um por um. No cadastro o servidor confere os
+ * obrigatorios; na atualizacao, campo em branco mantem o valor atual.
+ *
+ * @param {function(string): Promise<string>} ask funcao de pergunta
+ * @param {boolean} updating true na atualizacao (muda os textos de ajuda)
+ * @returns {Promise<object>} objeto Movie pro Protobuf
+ */
+async function askMovie(ask, updating) {
+  const optional = updating ? "" : " (opcional)";
+  if (updating) console.log("Deixe em branco os campos que nao quer alterar.");
+  return {
+    title: await ask("Titulo: "),
+    year: await askNumber(ask, "Ano: "),
+    runtime: await askNumber(ask, "Duracao em minutos: "),
+    plot: await ask("Sinopse: "),
+    fullplot: await ask(`Sinopse completa${optional}: `),
+    genres: await askList(ask, "Categorias (separe por virgula): "),
+    cast: await askList(ask, "Elenco (separe por virgula): "),
+    directors: await askList(ask, "Diretores (separe por virgula): "),
+    countries: await askList(ask, "Paises (separe por virgula): "),
+    rated: await ask(`Classificacao, ex: PG-13${optional}: `),
+    released: await ask(`Data de lancamento AAAA-MM-DD${optional}: `),
+    type: await ask("Tipo (movie ou series): "),
+  };
+}
+
+/**
+ * Mostra todos os campos preenchidos de um filme.
+ *
+ * @param {object} movie filme decodificado do Response
+ * @returns {void}
+ */
+function printMovie(movie) {
+  const lines = [
+    ["Codigo", movie.id],
+    ["Titulo", movie.title],
+    ["Ano", movie.year || ""],
+    ["Duracao", movie.runtime ? `${movie.runtime} min` : ""],
+    ["Categorias", movie.genres.join(", ")],
+    ["Elenco", movie.cast.join(", ")],
+    ["Diretores", movie.directors.join(", ")],
+    ["Paises", movie.countries.join(", ")],
+    ["Classificacao", movie.rated],
+    ["Lancamento", movie.released],
+    ["Tipo", movie.type],
+    ["Sinopse", movie.plot],
+    ["Sinopse completa", movie.fullplot],
+    ["Atualizado em", movie.lastupdated],
+  ];
+  console.log("");
+  for (const [label, value] of lines) {
+    if (value !== "") console.log(`${label.padEnd(17)}: ${value}`);
   }
-  if (typeof movie.year === "number" && Number.isInteger(movie.year)) {
-    movie.year = String(movie.year);
+}
+
+/**
+ * Mostra a resposta do servidor: o erro (status e mensagem) ou a mensagem de
+ * sucesso com os filmes.
+ *
+ * @param {object} response Response decodificado
+ * @param {boolean} asList true pra mostrar um filme por linha (listagens);
+ *        false pra mostrar todos os campos de cada filme
+ * @returns {void}
+ */
+function printResponse(response, asList) {
+  if (response.status !== "OK") {
+    console.log(`\nErro [${response.status}]: ${response.message}`);
+    return;
   }
-  for (const name of Object.keys(movie)) {
-    if (!Movie.fields[name] || name === "id" || name === "lastupdated") {
-      throw new Error(`Campo não editável: ${name}`);
+  console.log(`\n${response.message}`);
+  for (const movie of response.movies) {
+    if (asList) console.log(`${movie.id} | ${movie.title} (${movie.year || "?"})`);
+    else printMovie(movie);
+  }
+}
+
+/**
+ * Monta o Request da opcao escolhida, perguntando o que precisar.
+ *
+ * @param {string} option opcao do menu ("1" a "6")
+ * @param {function(string): Promise<string>} ask funcao de pergunta
+ * @returns {Promise<object|null>} dados do Request, ou null se a opcao for invalida
+ */
+async function buildRequest(option, ask) {
+  switch (option) {
+    case "1":
+      return { operation: Operation.CREATE, movie: await askMovie(ask, false) };
+    case "2":
+      return { operation: Operation.READ, id: await ask("Codigo do filme: ") };
+    case "3": {
+      const id = await ask("Codigo do filme: ");
+      return { operation: Operation.UPDATE, id, movie: await askMovie(ask, true) };
     }
-    if (movie[name] === null) throw new Error(`O campo '${name}' não pode ser nulo.`);
-  }
-  const error = Movie.verify(movie);
-  if (error) throw new Error(`Dados do filme inválidos: ${error}`);
-  return movie;
-}
-
-function commandRequest(args) {
-  const [command, ...values] = args;
-  if (command === "listar") {
-    if (values.length > 2) throw new Error("Use listar [limite] [offset].");
-    return { operation: Operation.LIST,
-      limit: integer(values[0] ?? 20, "limite", 1, 100),
-      offset: integer(values[1] ?? 0, "offset", 0, 4294967295) };
-  }
-  if (["buscar", "excluir"].includes(command)) {
-    if (values.length !== 1) throw new Error(`Use ${command} <id>.`);
-    return { operation: command === "buscar" ? Operation.READ : Operation.DELETE, id: values[0] };
-  }
-  if (command === "criar" || command === "atualizar") {
-    const updating = command === "atualizar";
-    if (values.length !== (updating ? 2 : 1)) {
-      throw new Error(updating ? "Use atualizar <id> <arquivo.json>." : "Use criar <arquivo.json>.");
-    }
-    const movie = readMovie(values[updating ? 1 : 0]);
-    return { operation: updating ? Operation.UPDATE : Operation.CREATE,
-      id: updating ? values[0] : "", movie: movie, fields: Object.keys(movie) };
-  }
-  if (command === "ator" || command === "categoria") {
-    let limit = 20;
-    let offset = 0;
-    const terms = [];
-    for (let index = 0; index < values.length; index++) {
-      if (values[index] === "--limit") limit = integer(values[++index], "limite", 1, 100);
-      else if (values[index] === "--offset") offset = integer(values[++index], "offset", 0, 4294967295);
-      else if (values[index].startsWith("--")) throw new Error(`Opção inválida: ${values[index]}`);
-      else terms.push(values[index]);
-    }
-    return { operation: command === "ator" ? Operation.BY_ACTOR : Operation.BY_CATEGORY,
-      filter: terms.join(" "), limit: limit, offset: offset };
-  }
-  throw new Error("Comando desconhecido. Use --help para ver os comandos.");
-}
-
-function printResponse(response, json, detail = false) {
-  if (json) {
-    console.log(JSON.stringify(response, null, 2));
-  } else if (!response.ok) {
-    console.error(`Erro [${response.error_code}]: ${response.message}`);
-  } else {
-    console.log(response.message);
-    for (const movie of response.movies) {
-      if (detail) console.log(JSON.stringify(movie, null, 2));
-      else console.log(`${movie.id} | ${movie.title ?? "(sem título)"} | ${movie.year ?? ""}`);
-    }
-    console.log(`Exibidos: ${response.movies.length}. Total: ${response.total}.`);
+    case "4":
+      return { operation: Operation.DELETE, id: await ask("Codigo do filme: ") };
+    case "5":
+      return { operation: Operation.LIST_BY_ACTOR, filter: await ask("Nome do ator (completo): ") };
+    case "6":
+      return { operation: Operation.LIST_BY_GENRE, filter: await ask("Categoria (ex: Drama, Comedy, Action): ") };
+    default:
+      return null;
   }
 }
 
-async function menu(connection, json) {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+/**
+ * Funcao principal: conecta no servidor e repete menu -> pedido -> resposta
+ * ate o usuario escolher 0.
+ *
+ * Parametros de linha de comando: argv[2] = host (padrao 127.0.0.1) e
+ * argv[3] = porta (padrao 9004).
+ *
+ * @returns {Promise<void>}
+ */
+async function main() {
+  const host = process.argv[2] || "127.0.0.1";
+  const port = Number(process.argv[3] || 9004);
+  const connection = await Connection.open(host, port);
+  const keyboard = createKeyboard();
+  console.log(`Conectado ao servidor ${host}:${port}`);
   try {
     while (true) {
-      console.log("\n1 - Listar filmes\n2 - Buscar por código\n3 - Cadastrar\n4 - Atualizar\n5 - Excluir\n6 - Listar por ator\n7 - Listar por categoria\n0 - Sair");
-      const option = (await rl.question("Opção: ")).trim();
+      console.log(MENU);
+      const option = await keyboard.ask("Opcao: ");
       if (option === "0") break;
-      try {
-        let args;
-        if (option === "1") {
-          const limit = await rl.question("Limite [20]: ");
-          const offset = await rl.question("Offset [0]: ");
-          args = ["listar", limit || "20", offset || "0"];
-        } else if (["2", "5"].includes(option)) {
-          args = [option === "2" ? "buscar" : "excluir", (await rl.question("Código: ")).trim()];
-        } else if (option === "3") {
-          args = ["criar", (await rl.question("Arquivo JSON: ")).trim()];
-        } else if (option === "4") {
-          args = ["atualizar", (await rl.question("Código: ")).trim(),
-            (await rl.question("Arquivo JSON com os campos a alterar: ")).trim()];
-        } else if (["6", "7"].includes(option)) {
-          args = [option === "6" ? "ator" : "categoria", (await rl.question("Nome: ")).trim()];
-        } else {
-          console.log("Opção inválida.");
-          continue;
-        }
-        const response = await connection.request(commandRequest(args));
-        printResponse(response, json, args[0] === "buscar");
-      } catch (error) {
-        console.error(`Erro: ${error.message}`);
-        if (connection.socket.destroyed) break;
+      const request = await buildRequest(option, keyboard.ask);
+      if (!request) {
+        console.log("Opcao invalida. Escolha de 0 a 6.");
+        continue;
       }
+      const response = await connection.send(request);
+      const isList = request.operation === Operation.LIST_BY_ACTOR || request.operation === Operation.LIST_BY_GENRE;
+      printResponse(response, isList);
     }
+  } catch (error) {
+    if (!(error instanceof InputClosed)) throw error;
   } finally {
-    rl.close();
-  }
-}
-
-async function main() {
-  const args = process.argv.slice(2);
-  if (args.includes("--help")) { usage(); return; }
-  let host = "127.0.0.1";
-  let port = 9004;
-  let json = false;
-  while (args[0]?.startsWith("--")) {
-    const option = args.shift();
-    if (option === "--host") {
-      host = args.shift();
-      if (!host) throw new Error("Informe o host.");
-    } else if (option === "--port") port = integer(args.shift(), "porta", 1, 65535);
-    else if (option === "--json") json = true;
-    else throw new Error(`Opção inválida: ${option}`);
-  }
-  const request = args.length ? commandRequest(args) : null;
-  const connection = await Connection.open(host, port);
-  try {
-    if (!request) await menu(connection, json);
-    else {
-      const response = await connection.request(request);
-      printResponse(response, json, args[0] === "buscar");
-      if (!response.ok) process.exitCode = 1;
-    }
-  } finally {
+    keyboard.close();
     connection.close();
   }
+  console.log("Ate mais!");
 }
 
-if (require.main === module) {
-  main().catch((error) => { console.error(`Erro: ${error.message}`); process.exitCode = 1; });
-}
-
-module.exports = { commandRequest };
+main().catch((error) => {
+  console.error(`Erro: ${error.message}`);
+  process.exitCode = 1;
+});

@@ -1,102 +1,127 @@
+/*
+ * Arquivo: connection.js
+ * Descricao: comunicacao TCP do cliente (Node.js). Carrega o contrato
+ *            proto/movies.proto, codifica o Request em Protobuf, envia com o
+ *            prefixo de 4 bytes de tamanho e le o Response da mesma forma.
+ * Autor: Pedro Conrado Negreiro
+ * Data de criacao: 19/11/2026
+ * Atualizacoes: 27/11/2026
+ */
+
 const net = require("node:net");
 const path = require("node:path");
 const protobuf = require("protobufjs");
 
-const root = new protobuf.Root().loadSync(
-  path.join(__dirname, "../proto/movies.proto"), { keepCase: true }
-).resolveAll();
+// Tipos carregados do mesmo .proto que o servidor usa.
+const root = protobuf.loadSync(path.join(__dirname, "..", "proto", "movies.proto"));
 const Request = root.lookupType("red.Request");
 const Response = root.lookupType("red.Response");
-const Movie = root.lookupType("red.Movie");
 const Operation = root.lookupEnum("red.Operation").values;
-const MAX_MESSAGE_SIZE = 1024 * 1024;
 
+/**
+ * Connection: uma conexao TCP com o servidor. Envia um Request e espera o
+ * Response dele (um pedido por vez).
+ */
 class Connection {
+  /**
+   * @param {net.Socket} socket socket TCP ja conectado
+   */
   constructor(socket) {
     this.socket = socket;
-    this.buffer = Buffer.alloc(0);
-    this.pending = null;
-    socket.on("data", (chunk) => this.receive(chunk));
+    this.buffer = Buffer.alloc(0);   // bytes recebidos que ainda nao foram lidos
+    this.waiting = null;             // leitura esperando bytes chegarem
+    this.closedError = null;         // erro guardado quando a conexao cai
+    socket.on("data", (chunk) => {
+      this.buffer = Buffer.concat([this.buffer, chunk]);
+      this.deliver();
+    });
+    socket.on("close", () => this.fail(new Error("Conexao encerrada pelo servidor.")));
     socket.on("error", (error) => this.fail(error));
-    socket.on("close", () => this.fail(new Error("Conexão encerrada pelo servidor.")));
   }
 
-  static async open(host = "127.0.0.1", port = 9004) {
-    const socket = net.createConnection({ host, port });
-    const connection = new Connection(socket);
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        socket.destroy();
-        reject(new Error("Tempo limite ao conectar ao servidor."));
-      }, 5000);
-      socket.once("error", (error) => { clearTimeout(timer); reject(error); });
-      socket.once("connect", () => { clearTimeout(timer); resolve(); });
-    });
-    return connection;
-  }
-
-  receive(chunk) {
-    this.buffer = Buffer.concat([this.buffer, chunk]);
-    while (this.buffer.length >= 4) {
-      const size = this.buffer.readUInt32BE(0);
-      if (size < 1 || size > MAX_MESSAGE_SIZE) {
-        this.fail(new Error("Tamanho de resposta inválido."));
-        this.socket.destroy();
-        return;
-      }
-      if (this.buffer.length < size + 4) return;
-      const payload = this.buffer.subarray(4, size + 4);
-      this.buffer = this.buffer.subarray(size + 4);
-      if (!this.pending) {
-        this.socket.destroy();
-        return;
-      }
-      try {
-        const response = Response.toObject(Response.decode(payload), { arrays: true, defaults: true });
-        const pending = this.pending;
-        this.pending = null;
-        clearTimeout(pending.timer);
-        pending.resolve(response);
-      } catch {
-        this.fail(new Error("Resposta Protobuf inválida."));
-        this.socket.destroy();
-        return;
-      }
-    }
-  }
-
-  request(data) {
-    if (this.pending) return Promise.reject(new Error("Aguarde a resposta da operação anterior."));
-    if (this.socket.destroyed) return Promise.reject(new Error("Conexão fechada."));
-    const error = Request.verify(data);
-    if (error) return Promise.reject(new Error(error));
-    const payload = Request.encode(Request.create(data)).finish();
-    if (!payload.length || payload.length > MAX_MESSAGE_SIZE) {
-      return Promise.reject(new Error("Mensagem inválida ou maior que 1 MiB."));
-    }
-    const frame = Buffer.alloc(4 + payload.length);
-    frame.writeUInt32BE(payload.length, 0);
-    Buffer.from(payload).copy(frame, 4);
+  /**
+   * Abre a conexao com o servidor.
+   *
+   * @param {string} host endereco do servidor
+   * @param {number} port porta TCP do servidor
+   * @returns {Promise<Connection>} conexao pronta; rejeita se o servidor nao responder
+   */
+  static open(host, port) {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.fail(new Error("Tempo limite aguardando resposta."));
-        this.socket.destroy();
-      }, 15000);
-      this.pending = { resolve, reject, timer };
-      this.socket.write(frame);
+      const socket = net.createConnection({ host, port });
+      socket.once("connect", () => resolve(new Connection(socket)));
+      socket.once("error", () => reject(new Error(`Nao foi possivel conectar em ${host}:${port}. O servidor esta rodando?`)));
     });
   }
 
-  fail(error) {
-    if (!this.pending) return;
-    clearTimeout(this.pending.timer);
-    this.pending.reject(error);
-    this.pending = null;
+  /**
+   * Envia um Request e espera o Response.
+   *
+   * @param {object} requestData campos do Request (operation, id, movie, filter)
+   * @returns {Promise<object>} Response decodificado, com status em texto (ex: "OK", "NOT_FOUND")
+   */
+  async send(requestData) {
+    const body = Request.encode(Request.create(requestData)).finish();
+    const header = Buffer.alloc(4);
+    header.writeUInt32BE(body.length);
+    this.socket.write(Buffer.concat([header, body]));
+
+    const size = (await this.read(4)).readUInt32BE();
+    const responseBody = await this.read(size);
+    return Response.toObject(Response.decode(responseBody), { enums: String, arrays: true, defaults: true });
   }
 
+  /**
+   * Le exatamente "size" bytes, esperando chegar se ainda nao tiver tudo.
+   *
+   * @param {number} size quantidade de bytes
+   * @returns {Promise<Buffer>} bytes lidos; rejeita se a conexao cair
+   */
+  read(size) {
+    if (this.closedError) return Promise.reject(this.closedError);
+    return new Promise((resolve, reject) => {
+      this.waiting = { size, resolve, reject };
+      this.deliver();
+    });
+  }
+
+  /**
+   * Se tem uma leitura esperando e o buffer ja tem bytes suficientes, entrega.
+   *
+   * @returns {void}
+   */
+  deliver() {
+    if (this.waiting && this.buffer.length >= this.waiting.size) {
+      const { size, resolve } = this.waiting;
+      this.waiting = null;
+      const result = this.buffer.subarray(0, size);
+      this.buffer = this.buffer.subarray(size);
+      resolve(result);
+    }
+  }
+
+  /**
+   * Guarda o erro da conexao e rejeita a leitura que estava esperando.
+   *
+   * @param {Error} error motivo da falha
+   * @returns {void}
+   */
+  fail(error) {
+    if (!this.closedError) this.closedError = error;
+    if (this.waiting) {
+      this.waiting.reject(this.closedError);
+      this.waiting = null;
+    }
+  }
+
+  /**
+   * Fecha a conexao com o servidor.
+   *
+   * @returns {void}
+   */
   close() {
     this.socket.end();
   }
 }
 
-module.exports = { Connection, Movie, Operation, Request, Response, MAX_MESSAGE_SIZE };
+module.exports = { Connection, Operation, Request, Response };

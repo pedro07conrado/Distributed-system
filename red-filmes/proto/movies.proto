@@ -1,39 +1,54 @@
+/*
+ * Arquivo: movies.proto
+ * Descricao: contrato Protocol Buffers usado pelo servidor (Python) e pelo
+ *            cliente (Node.js). Define o filme (Movie), o pedido (Request) e a
+ *            resposta (Response). No TCP cada mensagem vai com um prefixo de
+ *            4 bytes (big endian) com o tamanho.
+ * Autor: Pedro Conrado Negreiro
+ * Data de criacao: 19/11/2026
+ * Atualizacoes: 27/11/2026
+ */
+
 syntax = "proto3";
 
 package red;
 
-// Campos de sample_mflix.movies, exceto imdb, tomatoes e awards.
+// Campos de um filme da colecao movies (sem imdb, tomatoes e awards).
 message Movie {
-  string id = 1;
-  optional string title = 2;
-  // A Mflix contém anos numéricos e intervalos de séries, como "1994–1998".
-  optional string year = 3;
-  optional string plot = 4;
-  optional string fullplot = 5;
-  optional int32 runtime = 6;
-  repeated string cast = 7;
-  repeated string genres = 8;
+  string id = 1;                  // codigo do filme (_id do MongoDB)
+  string title = 2;
+  int32 year = 3;
+  string plot = 4;
+  string fullplot = 5;
+  int32 runtime = 6;              // duracao em minutos
+  repeated string genres = 7;     // categorias
+  repeated string cast = 8;       // elenco
   repeated string directors = 9;
-  repeated string writers = 10;
-  repeated string countries = 11;
-  repeated string languages = 12;
-  optional string rated = 13;
-  optional string released = 14;
-  optional string poster = 15;
-  optional string type = 16;
-  optional int32 num_mflix_comments = 17;
-  optional string lastupdated = 18;
+  repeated string countries = 10;
+  string rated = 11;              // classificacao indicativa
+  string released = 12;           // data de lancamento (AAAA-MM-DD)
+  string type = 13;               // "movie" ou "series"
+  int32 num_mflix_comments = 14;
+  string lastupdated = 15;        // preenchido pelo servidor
 }
 
+// Operacoes que o servidor oferece.
 enum Operation {
   UNSPECIFIED = 0;
-  CREATE = 1;
-  READ = 2;
-  UPDATE = 3;
-  DELETE = 4;
-  LIST = 5;
-  BY_ACTOR = 6;
-  BY_CATEGORY = 7;
+  CREATE = 1;          // usa movie
+  READ = 2;            // usa id
+  UPDATE = 3;          // usa id e movie (so os campos preenchidos mudam)
+  DELETE = 4;          // usa id
+  LIST_BY_ACTOR = 5;   // usa filter (nome do ator)
+  LIST_BY_GENRE = 6;   // usa filter (nome da categoria)
+}
+
+// Resultado de cada pedido.
+enum Status {
+  OK = 0;
+  NOT_FOUND = 1;         // codigo que nao existe
+  INVALID_ARGUMENT = 2;  // campo vazio, codigo mal formado ou operacao invalida
+  INTERNAL_ERROR = 3;    // falha inesperada (ex: banco fora do ar)
 }
 
 message Request {
@@ -41,16 +56,10 @@ message Request {
   string id = 2;
   Movie movie = 3;
   string filter = 4;
-  uint32 limit = 5;
-  uint32 offset = 6;
-  // Campos a atualizar, inclusive para detectar listas vazias enviadas.
-  repeated string fields = 7;
 }
 
 message Response {
-  bool ok = 1;
-  string error_code = 2;
-  string message = 3;
-  repeated Movie movies = 4;
-  uint32 total = 5;
+  Status status = 1;
+  string message = 2;           // texto pro usuario (sucesso ou motivo do erro)
+  repeated Movie movies = 3;    // filme(s) do resultado
 }
