@@ -1,182 +1,103 @@
 /*
- * Descricao: assinante de topicos em TypeScript (passo 5 da figura).
- *            Cada assinante tem uma fila propria e duravel (assinante.<nome>) ligada
- *            aos topicos q ele escolheu na exchange do classificador java. Como a fila
- *            fica no rabbit, a assinatura vale mesmo com o assinante desligado:
- *            quando ele volta recebe o q chegou.
- * Autores: Pedro Conrado, Ruan Azevedo, Davi Minakawa
- * Data de criacao: 02/12/2026
- * Atualizacoes:
- *     02/12/2026 - versao inicial
- */
+   Descricao: assinante de topicos (passo 5 da figura). Cada assinante tem uma
+              fila propria no RabbitMQ (assinante.<nome>) ligada aos topicos que
+              ele escolheu na exchange "tweets.topicos". Essa ligacao e a
+              assinatura: ela fica salva no RabbitMQ, entao quem assinou recebe
+              os tweets mesmo que cheguem enquanto o programa estava fechado.
+              Uso: node dist/assinante.js <nome> <topico> [outros topicos...]
+              Topicos: tecnologia.ia, tecnologia.games, tecnologia.celulares
+              ou tecnologia.* (curinga: recebe todos)
+   Autores: Pedro Conrado, Ruan Azevedo, Davi Minakawa
+   Data de criacao: 02/12/2026
+   Ultima atualizacao: 02/12/2026
+*/
 
 import amqp, { Channel, ConsumeMessage } from "amqplib";
 
-import { EXCHANGE_TOPICOS, PREFIXO_FILA_ASSINANTE, TOPICOS_DISPONIVEIS, Tweet, URL_RABBITMQ } from "./config";
+// endereco do RabbitMQ: "localhost" na propria maquina ou "rabbitmq" no docker compose
+const RABBITMQ_HOST = process.env.RABBITMQ_HOST ?? "localhost";
+const EXCHANGE_TOPICOS = "tweets.topicos";
+const TOPICOS = ["tecnologia.ia", "tecnologia.games", "tecnologia.celulares", "tecnologia.*"];
 
-/** o q vem da linha de comando depois de interpretado */
-interface ArgumentosAssinante {
-  nome: string;
-  topicosAssinar: string[];
-  topicosCancelar: string[];
-  apenasAssinar: boolean;
+/* Formato do tweet que chega do classificador (mesmos campos da classe Tweet do Java). */
+interface Tweet {
+  id: string;
+  usuario: string;
+  texto: string;
+  data: string;
+  topico: string;
 }
 
-/**
- * Mostra como usa o programa e sai.
- *
- * @param mensagem erro pra mostrar antes do uso
- * @returns nunca retorna, encerra o processo
- */
-function mostrarUsoESair(mensagem: string): never {
-  console.error(mensagem);
-  console.error("uso: node dist/assinante.js --nome <nome> [topicos...] [--cancelar topicos...] [--apenas-assinar]");
-  console.error("topicos: " + TOPICOS_DISPONIVEIS.join(", "));
-  process.exit(1);
-}
+class Assinante {
+  private canal!: Channel;
 
-/**
- * Confere se o topico existe. Se nao existir eu paro o programa.
- *
- * @param topico topico digitado
- * @returns o mesmo topico em minusculo
- */
-function validarTopico(topico: string): string {
-  const topicoMinusculo = topico.toLowerCase();
-  if (!TOPICOS_DISPONIVEIS.includes(topicoMinusculo)) {
-    mostrarUsoESair(`topico invalido: ${topico}`);
-  }
-  return topicoMinusculo;
-}
+  /*
+     Entrada: nome = nome do assinante; topicos = topicos que ele quer receber.
+     Saida: nenhuma.
+  */
+  constructor(private nome: string, private topicos: string[]) {}
 
-/**
- * Le os argumentos na mao, nao precisa de lib pra isso.
- *
- * @param argumentos lista de argumentos (sem o node e o nome do script)
- * @returns argumentos ja separados
- */
-function lerArgumentos(argumentos: string[]): ArgumentosAssinante {
-  let nome = "";
-  const topicosAssinar: string[] = [];
-  const topicosCancelar: string[] = [];
-  let apenasAssinar = false;
-  let lendoCancelar = false;
+  /*
+     Conecta no RabbitMQ, cria a fila do assinante e liga
+     ela em cada topico escolhido. E aqui que a assinatura e feita.
+     Entrada: nenhuma.
+     Saida: nome da fila do assinante.
+  */
+  async assinar(): Promise<string> {
+    const conexao = await amqp.connect("amqp://" + RABBITMQ_HOST);
+    this.canal = await conexao.createChannel();
+    await this.canal.assertExchange(EXCHANGE_TOPICOS, "topic", { durable: true });
 
-  for (let indice = 0; indice < argumentos.length; indice++) {
-    const argumento = argumentos[indice];
-    if (argumento === "--nome" && indice + 1 < argumentos.length) {
-      nome = argumentos[++indice];
-    } else if (argumento === "--apenas-assinar") {
-      apenasAssinar = true;
-    } else if (argumento === "--cancelar") {
-      lendoCancelar = true;
-    } else if (lendoCancelar) {
-      topicosCancelar.push(validarTopico(argumento));
-    } else {
-      topicosAssinar.push(validarTopico(argumento));
+    const fila = "assinante." + this.nome;
+    await this.canal.assertQueue(fila, { durable: true });
+    for (const topico of this.topicos) {
+      await this.canal.bindQueue(fila, EXCHANGE_TOPICOS, topico);
     }
+    console.log(`[${this.nome}] assinou: ${this.topicos.join(", ")} (fila ${fila})`);
+    return fila;
   }
 
-  if (!nome) {
-    mostrarUsoESair("faltou o --nome");
+  /*
+     Fica esperando os tweets dos topicos assinados e mostra cada um na tela.
+     Entrada: fila = nome da fila do assinante.
+     Saida: nenhuma.
+  */
+  async receber(fila: string): Promise<void> {
+    await this.canal.consume(fila, (mensagem) => this.mostrarTweet(mensagem));
+    console.log(`[${this.nome}] esperando tweets... (Ctrl+C pra sair)`);
   }
-  return { nome, topicosAssinar, topicosCancelar, apenasAssinar };
-}
 
-/**
- * Cria a fila do assinante (se nao existir) e liga ela em cada topico.
- * E aq q a assinatura e registrada no servico de mensagens.
- *
- * @param canal canal aberto
- * @param nomeAssinante nome do assinante
- * @param topicos topicos q ele quer receber
- * @returns nome da fila do assinante
- */
-async function assinarTopicos(canal: Channel, nomeAssinante: string, topicos: string[]): Promise<string> {
-  const fila = PREFIXO_FILA_ASSINANTE + nomeAssinante;
-  await canal.assertQueue(fila, { durable: true });
-  for (const topico of topicos) {
-    await canal.bindQueue(fila, EXCHANGE_TOPICOS, topico);
-  }
-  return fila;
-}
-
-/**
- * Tira a ligacao da fila do assinante com os topicos passados.
- *
- * @param canal canal aberto
- * @param fila fila do assinante
- * @param topicos topicos q ele nao quer mais
- * @returns nada
- */
-async function cancelarTopicos(canal: Channel, fila: string, topicos: string[]): Promise<void> {
-  for (const topico of topicos) {
-    await canal.unbindQueue(fila, EXCHANGE_TOPICOS, topico);
-  }
-}
-
-/**
- * Callback de quando chega tweet de um topico assinado. So imprime na tela e confirma.
- *
- * @param canal canal aberto (pra dar o ack)
- * @param mensagem msg q chegou do rabbit (null quando a fila e cancelada)
- * @returns nada
- */
-function mostrarTweet(canal: Channel, mensagem: ConsumeMessage | null): void {
-  if (mensagem === null) {
-    return;
-  }
-  try {
+  /*
+     Mostra o tweet que chegou e confirma o recebimento pro RabbitMQ.
+     Entrada: mensagem = mensagem recebida da fila.
+     Saida: nenhuma.
+  */
+  private mostrarTweet(mensagem: ConsumeMessage | null): void {
+    if (mensagem === null) {
+      return;
+    }
     const tweet: Tweet = JSON.parse(mensagem.content.toString("utf-8"));
-    const topico = tweet.topico ?? mensagem.fields.routingKey;
-    console.log(`[${topico}] @${tweet.usuario}: ${tweet.texto}`);
-  } catch {
-    // se vier lixo eu so aviso, nao vou travar o assinante por isso
-    console.log("msg invalida, descartada");
+    console.log(`[${tweet.topico}] @${tweet.usuario}: ${tweet.texto}`);
+    this.canal.ack(mensagem);
   }
-  canal.ack(mensagem);
 }
 
-/**
- * Ponto de entrada. Registra a assinatura e fica recebendo os tweets ate dar Ctrl+C.
- * Com --apenas-assinar ele so registra e sai (pra mostrar a assinatura previa).
- *
- * @returns nada
- */
+/*
+   Ponto de entrada: le o nome e os topicos da linha de comando, assina e
+   fica recebendo.
+   Entrada: argumentos da linha de comando.
+   Saida: nenhuma.
+*/
 async function main(): Promise<void> {
-  const argumentos = lerArgumentos(process.argv.slice(2));
-
-  const conexao = await amqp.connect(URL_RABBITMQ);
-  const canal = await conexao.createChannel();
-  // mesma declaracao do classificador java, tanto faz quem sobe primeiro
-  await canal.assertExchange(EXCHANGE_TOPICOS, "topic", { durable: true });
-
-  const fila = await assinarTopicos(canal, argumentos.nome, argumentos.topicosAssinar);
-  if (argumentos.topicosCancelar.length > 0) {
-    await cancelarTopicos(canal, fila, argumentos.topicosCancelar);
-    console.log(`[${argumentos.nome}] cancelou: ${argumentos.topicosCancelar.join(", ")}`);
-  }
-  if (argumentos.topicosAssinar.length > 0) {
-    console.log(`[${argumentos.nome}] assinou: ${argumentos.topicosAssinar.join(", ")} (fila ${fila})`);
-  }
-
-  if (argumentos.apenasAssinar) {
-    await conexao.close();
+  const [nome, ...topicos] = process.argv.slice(2);
+  if (!nome || topicos.length === 0 || topicos.some((topico) => !TOPICOS.includes(topico))) {
+    console.log("uso: node dist/assinante.js <nome> <topico> [outros topicos...]");
+    console.log("topicos: " + TOPICOS.join(", "));
     return;
   }
-
-  await canal.consume(fila, (mensagem) => mostrarTweet(canal, mensagem));
-  console.log(`[${argumentos.nome}] esperando tweets... (Ctrl+C pra sair)`);
-
-  // fecho a conexao direitinho quando der Ctrl+C
-  process.on("SIGINT", async () => {
-    console.log(`\n[${argumentos.nome}] saindo (a assinatura continua salva no rabbit)`);
-    await conexao.close();
-    process.exit(0);
-  });
+  const assinante = new Assinante(nome, topicos);
+  const fila = await assinante.assinar();
+  await assinante.receber(fila);
 }
 
-main().catch((erro) => {
-  console.error("erro no assinante:", erro.message ?? erro);
-  process.exit(1);
-});
+main().catch((erro) => console.log("Erro no assinante: " + erro.message));

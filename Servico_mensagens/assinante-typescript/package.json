@@ -8,7 +8,7 @@
     "assinante": "node dist/assinante.js"
   },
   "dependencies": {
-    "amqplib": "0.10.4"
+    "amqplib": "0.10.9"
   },
   "devDependencies": {
     "@types/amqplib": "0.10.5",

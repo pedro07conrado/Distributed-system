@@ -1,0 +1,64 @@
+# Descricao: sobe o sistema inteiro no Docker: o RabbitMQ (servico de
+#            mensagens), dois assinantes (TypeScript), o classificador (Java) e
+#            o coletor (Python). Cada parte roda no seu container e todas se
+#            falam pelo RabbitMQ, que dentro do compose se chama "rabbitmq".
+#            Uso: docker compose up --build
+# Autores: Pedro Conrado, Ruan Azevedo, Davi Minakawa
+# Data de criacao: 02/12/2026
+# Ultima atualizacao: 02/12/2026
+services:
+  # servico de mensagens. Painel web em http://localhost:15672 (guest / guest)
+  rabbitmq:
+    image: rabbitmq:4-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  # assinante ana: so IA e games
+  assinante-ana:
+    build: ./assinante-typescript
+    command: ["ana", "tecnologia.ia", "tecnologia.games"]
+    environment:
+      RABBITMQ_HOST: rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  # assinante bia: todos os topicos de tecnologia (curinga)
+  assinante-bia:
+    build: ./assinante-typescript
+    command: ["bia", "tecnologia.*"]
+    environment:
+      RABBITMQ_HOST: rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  classificador:
+    build: ./classificador-java
+    environment:
+      RABBITMQ_HOST: rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  # o coletor espera 5 segundos pros assinantes terem assinado antes de enviar
+  coletor:
+    build: ./coletor-python
+    command: ["sh", "-c", "sleep 5 && python -u coletor.py"]
+    environment:
+      RABBITMQ_HOST: rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      assinante-ana:
+        condition: service_started
+      assinante-bia:
+        condition: service_started
+      classificador:
+        condition: service_started

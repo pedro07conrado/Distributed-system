@@ -1,128 +1,140 @@
 /*
- * Descricao: classificador de tweets (passos 3 e 4 da figura).
- *            Consome a fila "tweets", descobre o topico pelo numero de palavras-chave
- *            q aparecem no texto e publica na exchange de topicos. Se nao achar topico
- *            o tweet e descartado. Da pra subir varios classificadores ao mesmo tempo,
- *            o rabbit divide as msgs entre eles.
- * Autores: Pedro Conrado, Ruan Azevedo, Davi Minakawa
- * Data de criacao: 02/12/2026
- * Atualizacoes:
- *     02/12/2026 - versao inicial
- */
+   Descricao: classificador de tweets (passos 3 e 4 da figura). Pega os tweets
+              da fila "tweets", descobre o topico pelas palavras-chave e publica
+              o tweet na exchange "tweets.topicos" (tipo topic) com o topico
+              como routing key. Tweet sem topico e descartado.
+              Da pra abrir mais de um classificador; o RabbitMQ divide os
+              tweets entre eles.
+              Uso: java -cp "out:lib/*" Classificador [nome]
+   Autores: Pedro Conrado, Ruan Azevedo, Davi Minakawa
+   Data de criacao: 02/12/2026
+   Ultima atualizacao: 02/12/2026
+*/
 
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
+import com.rabbitmq.client.ConnectionFactory;
 import com.rabbitmq.client.DeliverCallback;
-import com.rabbitmq.client.MessageProperties;
 
+import java.text.Normalizer;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public class Classificador {
 
-    /**
-     * Conta quantas vezes as palavras-chave aparecem no texto.
-     *
-     * @param textoNormalizado texto minusculo e sem acento
-     * @param palavrasChave    palavras do topico
-     * @return total de ocorrencias
-     */
-    public static int contarPalavras(String textoNormalizado, List<String> palavrasChave) {
-        int total = 0;
-        for (String palavra : palavrasChave) {
-            Matcher procurador = Pattern.compile("\\b" + Pattern.quote(palavra) + "\\b").matcher(textoNormalizado);
-            while (procurador.find()) {
-                total++;
-            }
-        }
-        return total;
+    // endereco do RabbitMQ: "localhost" na propria maquina ou "rabbitmq" no docker compose
+    private static final String RABBITMQ_HOST = System.getenv().getOrDefault("RABBITMQ_HOST", "localhost");
+    private static final String FILA_TWEETS = "tweets";
+    private static final String EXCHANGE_TOPICOS = "tweets.topicos";
+
+    private final String nome;
+    private final Map<String, List<String>> palavrasPorTopico = new LinkedHashMap<>();
+    private Channel canal;
+
+    /*
+       Cria o classificador e define as palavras-chave de cada topico.
+       O topico e "tecnologia.<assunto>", assim o assinante pode assinar um so
+       (tecnologia.ia) ou todos de uma vez com o curinga (tecnologia.*).
+       Entrada: nome = nome que aparece no terminal.
+       Saida: nenhuma.
+    */
+    public Classificador(String nome) {
+        this.nome = nome;
+        palavrasPorTopico.put("tecnologia.ia", List.of(
+                "ia", "inteligencia artificial", "modelo de linguagem", "chatgpt", "chatbot",
+                "llm", "machine learning", "rede neural"));
+        palavrasPorTopico.put("tecnologia.games", List.of(
+                "game", "games", "videogame", "console", "playstation", "xbox", "nintendo",
+                "steam", "rpg", "fps", "jogo"));
+        palavrasPorTopico.put("tecnologia.celulares", List.of(
+                "celular", "smartphone", "iphone", "android", "samsung", "xiaomi",
+                "bateria", "5g", "carregador"));
     }
 
-    /**
-     * Descobre o topico principal do tweet. Fica com o topico q teve mais
-     * palavras-chave. Se empatar fica o primeiro na ordem da Configuracao.
-     *
-     * @param texto texto do tweet (pode vir com acento, eu normalizo aq)
-     * @return nome do topico, ou null se nao achou nada
-     */
-    public static String classificarTweet(String texto) {
-        String textoNormalizado = Configuracao.normalizarTexto(texto);
-        String melhorTopico = null;
-        int maiorPontuacao = 0;
-        for (Map.Entry<String, List<String>> topico : Configuracao.PALAVRAS_POR_TOPICO.entrySet()) {
-            int pontuacao = contarPalavras(textoNormalizado, topico.getValue());
-            if (pontuacao > maiorPontuacao) {
-                melhorTopico = topico.getKey();
-                maiorPontuacao = pontuacao;
-            }
-        }
-        return melhorTopico;
+    /*
+       Deixa o texto minusculo, sem acento e sem pontuacao, com um espaco no
+       comeco e no fim. Assim da pra procurar " palavra " inteira.
+       Entrada: texto = texto original do tweet.
+       Saida: texto normalizado.
+    */
+    private String normalizar(String texto) {
+        String semAcento = Normalizer.normalize(texto.toLowerCase(), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+        String soLetras = semAcento.replaceAll("[^a-z0-9]+", " ");
+        return " " + soLetras.trim() + " ";
     }
 
-    /**
-     * Ponto de entrada. Conecta no rabbit e fica consumindo a fila ate dar Ctrl+C.
-     * Uso: java Classificador [--nome classificador-1]
-     *
-     * @param args argumentos da linha de comando
-     * @throws Exception se der erro de conexao
-     */
-    public static void main(String[] args) throws Exception {
-        String nomeClassificador = "classificador-" + ProcessHandle.current().pid();
-        if (args.length >= 2 && args[0].equals("--nome")) {
-            nomeClassificador = args[1];
+    /*
+       Descobre o topico do tweet: o primeiro topico que tiver alguma das
+       palavras-chave no texto.
+       Entrada: texto = texto do tweet.
+       Saida: nome do topico (ex: "tecnologia.ia"), ou null se nao achou.
+    */
+    public String classificar(String texto) {
+        String textoNormalizado = normalizar(texto);
+        for (Map.Entry<String, List<String>> topico : palavrasPorTopico.entrySet()) {
+            for (String palavra : topico.getValue()) {
+                if (textoNormalizado.contains(" " + palavra + " ")) {
+                    return topico.getKey();
+                }
+            }
         }
-        final String nome = nomeClassificador;
+        return null;
+    }
 
-        Connection conexao = Configuracao.abrirConexao();
-        Channel canal = conexao.createChannel();
-        Configuracao.declararEstrutura(canal);
+    /*
+       Trata um tweet que chegou da fila: classifica e publica no topico, ou
+       descarta se nao tiver topico.
+       Entrada: tweet = tweet recebido.
+       Saida: nenhuma.
+    */
+    private void tratarTweet(Tweet tweet) throws Exception {
+        String topico = classificar(tweet.getTexto());
+        if (topico == null) {
+            System.out.println("[" + nome + "] #" + tweet.getId() + " sem topico, descartado");
+            return;
+        }
+        tweet.setTopico(topico);
+        canal.basicPublish(EXCHANGE_TOPICOS, topico, null, tweet.paraJson());
+        System.out.println("[" + nome + "] #" + tweet.getId() + " -> " + topico);
+    }
 
-        // pego uma msg por vez, assim se tiver varios classificadores fica dividido certinho
-        canal.basicQos(1);
+    /*
+       Conecta no RabbitMQ, cria a fila e a exchange se
+       ainda nao existirem e fica esperando os tweets.
+       Entrada: nenhuma.
+       Saida: nenhuma.
+    */
+    public void iniciar() throws Exception {
+        ConnectionFactory fabrica = new ConnectionFactory();
+        fabrica.setHost(RABBITMQ_HOST);
+        Connection conexao = fabrica.newConnection();
+        canal = conexao.createChannel();
+        canal.queueDeclare(FILA_TWEETS, true, false, false, null);
+        canal.exchangeDeclare(EXCHANGE_TOPICOS, "topic", true);
+        canal.basicQos(1); // pega um tweet por vez, pra dividir certinho entre os classificadores
 
-        // aq e o q roda pra cada msg q chega da fila
-        DeliverCallback tratarMensagem = (tag, entrega) -> {
-            long etiquetaEntrega = entrega.getEnvelope().getDeliveryTag();
-            Tweet tweet;
+        // isso roda pra cada tweet que chega da fila
+        DeliverCallback quandoChegar = (tag, mensagem) -> {
             try {
-                tweet = Tweet.deBytes(entrega.getBody());
-            } catch (RuntimeException erro) {
-                // se vier lixo na fila eu descarto pra nao travar o consumo
-                System.out.println("[" + nome + "] msg invalida, descartada");
-                canal.basicAck(etiquetaEntrega, false);
-                return;
+                tratarTweet(Tweet.deJson(mensagem.getBody()));
+            } catch (Exception erro) {
+                System.out.println("[" + nome + "] mensagem invalida, descartada");
             }
-
-            String topico = tweet == null ? null : classificarTweet(tweet.getTexto() == null ? "" : tweet.getTexto());
-            if (topico == null) {
-                System.out.println("[" + nome + "] sem topico, descartado #"
-                        + (tweet == null ? "?" : tweet.getId() + ": " + tweet.getTexto()));
-            } else {
-                tweet.setTopico(topico);
-                tweet.setClassificador(nome);
-                canal.basicPublish(Configuracao.EXCHANGE_TOPICOS, topico,
-                        MessageProperties.PERSISTENT_TEXT_PLAIN, tweet.paraBytes());
-                System.out.println("[" + nome + "] #" + tweet.getId() + " -> " + topico);
-            }
-
-            // so confirmo depois de publicar, assim se cair no meio a msg volta pra fila
-            canal.basicAck(etiquetaEntrega, false);
+            canal.basicAck(mensagem.getEnvelope().getDeliveryTag(), false);
         };
+        canal.basicConsume(FILA_TWEETS, false, quandoChegar, tag -> { });
+        System.out.println("[" + nome + "] esperando tweets na fila '" + FILA_TWEETS + "'... (Ctrl+C pra sair)");
+    }
 
-        canal.basicConsume(Configuracao.FILA_TWEETS, false, tratarMensagem, tag -> { });
-
-        // fecho a conexao direitinho quando der Ctrl+C
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            System.out.println("[" + nome + "] saindo");
-            try {
-                conexao.close();
-            } catch (Exception ignorado) {
-                // ja ta fechando, nao tem o q fazer
-            }
-        }));
-
-        System.out.println("[" + nome + "] esperando tweets na fila '" + Configuracao.FILA_TWEETS + "'... (Ctrl+C pra sair)");
+    /*
+       Ponto de entrada.
+       Entrada: args[0] = nome do classificador (opcional, padrao "classificador").
+       Saida: nenhuma.
+    */
+    public static void main(String[] args) throws Exception {
+        String nome = args.length > 0 ? args[0] : "classificador";
+        new Classificador(nome).iniciar();
     }
 }
