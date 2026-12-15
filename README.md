@@ -18,7 +18,7 @@ O código foi separado em classes pequenas para facilitar a leitura e a discuss�
 
 A atividade RPC usa um servidor em **Python** e um cliente de terminal em **Java 17**, com comunicação **gRPC** e persistência na coleção `sample_mflix.movies` do **MongoDB**. Implementa cadastro, consulta, atualização e exclusão de filmes, listagem por ator e categoria e tratamento de erros devolvidos ao cliente.
 
-As instruções de configuração, execução e testes estão no [README da atividade RPC](RPC/README.md).
+As instruções de configuração e execução estão no [README da atividade RPC](RPC/README.md).
 
 
 

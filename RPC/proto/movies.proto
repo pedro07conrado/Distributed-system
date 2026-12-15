@@ -1,72 +1,61 @@
+/*
+   Descricao: contrato gRPC entre o servidor (Python) e o cliente (Java). Aqui
+              ficam as chamadas remotas do servico MovieService e as mensagens
+              que elas usam. O codigo das duas linguagens e gerado a partir
+              deste arquivo pelo protoc.
+   Autor: Pedro Conrado
+   Data de criacao: 06/11/2026
+   Ultima atualizacao: 08/11/2026
+*/
 syntax = "proto3";
 
-package rpcmovies;
+package filmes;
 
-option java_package = "br.edu.rpc.movies";
+option java_package = "filmes";
 option java_multiple_files = true;
-option java_outer_classname = "MoviesProto";
 
-// Cada método é uma chamada remota gRPC, disponível nas duas linguagens.
+/* Chamadas remotas. Os erros (codigo inexistente, campo vazio) voltam como
+   status do gRPC: NOT_FOUND ou INVALID_ARGUMENT, com a mensagem do erro. */
 service MovieService {
-  rpc CreateMovie(CreateMovieRequest) returns (MovieResponse);
-  rpc GetMovie(MovieId) returns (MovieResponse);
-  rpc UpdateMovie(UpdateMovieRequest) returns (MovieResponse);
-  rpc DeleteMovie(MovieId) returns (DeleteMovieResponse);
-  rpc ListMovies(ListMoviesRequest) returns (MovieList);
-  rpc ListByActor(FilterRequest) returns (MovieList);
-  rpc ListByCategory(FilterRequest) returns (MovieList);
+  rpc CreateMovie (Movie) returns (MovieReply);    /* cadastra (id vazio) */
+  rpc GetMovie (MovieId) returns (MovieReply);     /* busca pelo codigo */
+  rpc UpdateMovie (Movie) returns (MovieReply);    /* altera os campos preenchidos (id obrigatorio) */
+  rpc DeleteMovie (MovieId) returns (MovieReply);  /* exclui pelo codigo */
+  rpc ListByActor (Filter) returns (MovieReply);   /* lista por ator */
+  rpc ListByGenre (Filter) returns (MovieReply);   /* lista por categoria */
 }
 
-// Campos da coleção sample_mflix.movies; imdb, tomatoes e awards são omitidos.
+/* Campos da colecao movies da Mflix (sem imdb, tomatoes e awards). */
 message Movie {
-  string id = 1;
-  optional string title = 2;
-  // Anos únicos e intervalos de séries, como "1994–1998".
-  optional string year = 3;
-  optional string plot = 4;
-  optional string fullplot = 5;
-  optional int32 runtime = 6;
-  repeated string cast = 7;
-  repeated string genres = 8;
+  string id = 1;                  /* _id do MongoDB (24 caracteres) */
+  string title = 2;
+  int32 year = 3;
+  string plot = 4;
+  string fullplot = 5;
+  int32 runtime = 6;              /* duracao em minutos */
+  repeated string genres = 7;     /* categorias */
+  repeated string cast = 8;       /* elenco */
   repeated string directors = 9;
-  repeated string writers = 10;
-  repeated string countries = 11;
-  repeated string languages = 12;
-  optional string rated = 13;
-  optional string released = 14;
-  optional string poster = 15;
-  optional string type = 16;
-  optional int32 num_mflix_comments = 17;
-  optional string lastupdated = 18;
+  repeated string countries = 10;
+  string rated = 11;              /* classificacao, ex: PG-13 */
+  string released = 12;           /* data de lancamento AAAA-MM-DD */
+  string type = 13;               /* movie ou series */
+  int32 num_mflix_comments = 14;
+  string lastupdated = 15;
 }
 
-message CreateMovieRequest {
-  Movie movie = 1;
-  // Registra também campos de lista explicitamente informados como vazios.
-  repeated string fields = 2;
-}
-message MovieId { string id = 1; }
-message UpdateMovieRequest {
+/* Codigo de um filme. */
+message MovieId {
   string id = 1;
-  Movie movie = 2;
-  // Detecta inclusive listas vazias; campos omitidos são preservados.
-  repeated string fields = 3;
 }
-message ListMoviesRequest {
-  uint32 limit = 1;
-  uint32 offset = 2;
+
+/* Nome do ator ou da categoria pra listar. */
+message Filter {
+  string value = 1;
 }
-message FilterRequest {
-  string filter = 1;
-  uint32 limit = 2;
-  uint32 offset = 3;
-}
-message MovieResponse { Movie movie = 1; }
-message DeleteMovieResponse {
-  string id = 1;
-  string message = 2;
-}
-message MovieList {
-  repeated Movie movies = 1;
-  uint32 total = 2;
+
+/* Resposta de todas as chamadas: uma mensagem e o(s) filme(s). */
+message MovieReply {
+  string message = 1;
+  repeated Movie movies = 2;
 }

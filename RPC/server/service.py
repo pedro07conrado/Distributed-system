@@ -1,102 +1,247 @@
-"""Implementação dos métodos remotos do contrato movies.proto."""
+"""
+   Descricao: implementacao das chamadas remotas do MovieService (proto/movies.proto)
+              usando a colecao movies do MongoDB: cadastrar, buscar, atualizar,
+              excluir e listar por ator ou por categoria. Os erros (codigo que
+              nao existe, codigo invalido, campos vazios) sao devolvidos pro
+              cliente com context.abort(status, mensagem).
+              Os campos imdb, tomatoes e awards sao ignorados.
+   Autor: Pedro Conrado
+   Data de criacao: 06/11/2026
+   Ultima atualizacao: 08/11/2026
+"""
 
-from functools import wraps
-import logging
+from datetime import datetime
 import re
 
+from bson import ObjectId
 import grpc
 from pymongo import ReturnDocument
-from pymongo.errors import PyMongoError
+from pymongo.collation import Collation
 
 import movies_pb2 as pb
 import movies_pb2_grpc as rpc
-from validation import (
-    MovieNotFound, PROJECTION, ValidationError, movie_changes, object_id, to_movie,
-)
+
+# Campos obrigatorios no cadastro (nome no banco -> nome mostrado no erro).
+REQUIRED_FIELDS = {
+    "title": "titulo", "year": "ano", "runtime": "duracao", "plot": "sinopse",
+    "genres": "categorias", "cast": "elenco", "directors": "diretores",
+    "countries": "paises", "type": "tipo",
+}
+TEXT_FIELDS = ["title", "plot", "fullplot", "rated", "type"]
+NUMBER_FIELDS = ["year", "runtime"]
+LIST_FIELDS = ["genres", "cast", "directors", "countries"]
+LIST_LIMIT = 50
+# So esses campos saem do banco (imdb, tomatoes e awards ficam de fora).
+PROJECTION = TEXT_FIELDS + NUMBER_FIELDS + LIST_FIELDS + ["released", "num_mflix_comments", "lastupdated"]
+# Busca ignorando maiusculas/minusculas ("tom hanks" acha "Tom Hanks").
+IGNORE_CASE = Collation(locale="en", strength=2)
 
 
-def rpc_errors(method):
-    """Traduz erros da aplicação para status gRPC recebidos pelo cliente."""
-    @wraps(method)
-    def handle(self, request, context):
+def log(context, method):
+    """
+    Mostra no terminal do servidor qual chamada chegou e de quem.
+    Entrada: context = contexto da chamada gRPC; method = nome da chamada.
+    Saida: nenhuma.
+    """
+    print(f"{datetime.now():%H:%M:%S} {context.peer()} chamou {method}", flush=True)
+
+
+def to_object_id(movie_id, context):
+    """
+    Converte o codigo do filme (texto) no ObjectId do MongoDB.
+    Entrada: movie_id = codigo digitado; context = contexto da chamada gRPC.
+    Saida: ObjectId. Se o codigo estiver vazio ou invalido, devolve
+           INVALID_ARGUMENT pro cliente.
+    """
+    movie_id = movie_id.strip()
+    if not movie_id:
+        context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Informe o codigo do filme.")
+    if not ObjectId.is_valid(movie_id):
+        context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Codigo invalido: deve ter 24 caracteres hexadecimais.")
+    return ObjectId(movie_id)
+
+
+def to_document(movie, context):
+    """
+    Pega so os campos preenchidos do Movie e monta o documento do MongoDB.
+    Texto em branco, numero 0 e lista vazia contam como "nao preenchido".
+    Entrada: movie = Movie enviado pelo cliente; context = contexto da chamada gRPC.
+    Saida: dict com os campos preenchidos. Numero negativo ou data em formato
+           errado devolvem INVALID_ARGUMENT pro cliente.
+    """
+    document = {}
+    for field in TEXT_FIELDS:
+        value = getattr(movie, field).strip()
+        if value:
+            document[field] = value
+    for field in NUMBER_FIELDS:
+        value = getattr(movie, field)
+        if value < 0:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"O campo {REQUIRED_FIELDS[field]} nao pode ser negativo.")
+        if value > 0:
+            document[field] = value
+    for field in LIST_FIELDS:
+        values = [item.strip() for item in getattr(movie, field) if item.strip()]
+        if values:
+            document[field] = values
+    if movie.released.strip():
         try:
-            return method(self, request, context)
-        except ValidationError as error:
-            context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
-        except MovieNotFound:
-            context.abort(grpc.StatusCode.NOT_FOUND, "Filme não encontrado para o código informado.")
-        except PyMongoError:
-            logging.error("Falha ao acessar o MongoDB.")
-            context.abort(grpc.StatusCode.UNAVAILABLE, "Não foi possível acessar o banco de dados.")
-        except Exception:
-            logging.exception("Falha no processamento da chamada RPC.")
-            context.abort(grpc.StatusCode.INTERNAL, "Erro interno ao processar a operação.")
-    return handle
+            document["released"] = datetime.strptime(movie.released.strip(), "%Y-%m-%d")
+        except ValueError:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Data de lancamento invalida: use AAAA-MM-DD.")
+    return document
+
+
+def to_number(value):
+    """
+    Le um numero do banco. Alguns filmes tem texto no lugar (ex: year "1994-1998"
+    em series); nesse caso pega os primeiros digitos.
+    Entrada: value = valor do campo no documento (numero, texto ou None).
+    Saida: int (0 se nao tiver numero).
+    """
+    if isinstance(value, (int, float)):
+        return int(value)
+    digits = re.match(r"\d+", str(value or ""))
+    return int(digits.group()) if digits else 0
+
+
+def to_movie(document):
+    """
+    Converte um documento do MongoDB no Movie do Protobuf.
+    Entrada: document = dict vindo do MongoDB.
+    Saida: Movie (campo que o filme nao tem fica vazio).
+    """
+    movie = pb.Movie(id=str(document["_id"]))
+    for field in TEXT_FIELDS + ["lastupdated"]:
+        if document.get(field) is not None:
+            setattr(movie, field, str(document[field]))
+    for field in NUMBER_FIELDS + ["num_mflix_comments"]:
+        setattr(movie, field, to_number(document.get(field)))
+    for field in LIST_FIELDS:
+        getattr(movie, field).extend(str(item) for item in document.get(field) or [])
+    if isinstance(document.get("released"), datetime):
+        movie.released = document["released"].strftime("%Y-%m-%d")
+    return movie
+
+
+def now():
+    """
+    Entrada: nenhuma.
+    Saida: data e hora atual em texto, no formato do campo lastupdated.
+    """
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
 class MovieService(rpc.MovieServiceServicer):
+    """Chamadas remotas do MovieService sobre a colecao movies."""
+
     def __init__(self, collection):
+        """
+        Entrada: collection = colecao movies do MongoDB (pymongo).
+        Saida: nenhuma.
+        """
         self.collection = collection
 
-    @rpc_errors
-    def CreateMovie(self, request, context):
-        if not request.HasField("movie"):
-            raise ValidationError("Informe os dados do filme.")
-        document = movie_changes(request.movie, request.fields, creating=True)
+    def CreateMovie(self, movie, context):
+        """
+        Cadastra um filme. Todos os campos obrigatorios precisam estar preenchidos.
+        Entrada: movie = Movie com os dados do filme; context = contexto gRPC.
+        Saida: MovieReply com o filme cadastrado (ja com o codigo gerado), ou
+               INVALID_ARGUMENT listando os campos obrigatorios vazios.
+        """
+        log(context, "CreateMovie")
+        document = to_document(movie, context)
+        missing = [label for field, label in REQUIRED_FIELDS.items() if field not in document]
+        if missing:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Campos obrigatorios vazios: " + ", ".join(missing) + ".")
+        document["num_mflix_comments"] = 0
+        document["lastupdated"] = now()
         document["_id"] = self.collection.insert_one(document).inserted_id
-        return pb.MovieResponse(movie=to_movie(document))
+        return pb.MovieReply(message="Filme cadastrado.", movies=[to_movie(document)])
 
-    @rpc_errors
     def GetMovie(self, request, context):
-        document = self.collection.find_one({"_id": object_id(request.id)}, PROJECTION)
+        """
+        Busca um filme pelo codigo.
+        Entrada: request = MovieId (codigo do filme); context = contexto gRPC.
+        Saida: MovieReply com o filme, NOT_FOUND se o codigo nao existir ou
+               INVALID_ARGUMENT se o codigo for invalido.
+        """
+        log(context, "GetMovie")
+        document = self.collection.find_one({"_id": to_object_id(request.id, context)}, PROJECTION)
         if document is None:
-            raise MovieNotFound()
-        return pb.MovieResponse(movie=to_movie(document))
+            context.abort(grpc.StatusCode.NOT_FOUND, "Filme nao encontrado.")
+        return pb.MovieReply(message="Filme encontrado.", movies=[to_movie(document)])
 
-    @rpc_errors
-    def UpdateMovie(self, request, context):
-        query = {"_id": object_id(request.id)}
-        if not request.HasField("movie"):
-            raise ValidationError("Informe os campos para atualizar.")
-        changes = movie_changes(request.movie, request.fields)
+    def UpdateMovie(self, movie, context):
+        """
+        Atualiza so os campos preenchidos; os outros (inclusive imdb, tomatoes
+        e awards) continuam como estavam.
+        Entrada: movie = Movie com o codigo (id) e os campos novos; context = contexto gRPC.
+        Saida: MovieReply com o filme ja atualizado, NOT_FOUND se o codigo nao
+               existir ou INVALID_ARGUMENT (codigo invalido ou nenhum campo).
+        """
+        log(context, "UpdateMovie")
+        object_id = to_object_id(movie.id, context)
+        changes = to_document(movie, context)
+        if not changes:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Informe pelo menos um campo para alterar.")
+        changes["lastupdated"] = now()
         document = self.collection.find_one_and_update(
-            query, {"$set": changes}, projection=PROJECTION,
-            return_document=ReturnDocument.AFTER,
+            {"_id": object_id}, {"$set": changes},
+            projection=PROJECTION, return_document=ReturnDocument.AFTER,
         )
         if document is None:
-            raise MovieNotFound()
-        return pb.MovieResponse(movie=to_movie(document))
+            context.abort(grpc.StatusCode.NOT_FOUND, "Filme nao encontrado.")
+        return pb.MovieReply(message="Filme atualizado.", movies=[to_movie(document)])
 
-    @rpc_errors
     def DeleteMovie(self, request, context):
-        result = self.collection.delete_one({"_id": object_id(request.id)})
-        if not result.deleted_count:
-            raise MovieNotFound()
-        return pb.DeleteMovieResponse(id=request.id, message="Filme excluído.")
+        """
+        Exclui um filme.
+        Entrada: request = MovieId (codigo do filme); context = contexto gRPC.
+        Saida: MovieReply com o filme que foi excluido, NOT_FOUND se o codigo
+               nao existir ou INVALID_ARGUMENT se o codigo for invalido.
+        """
+        log(context, "DeleteMovie")
+        document = self.collection.find_one_and_delete({"_id": to_object_id(request.id, context)},
+                                                       projection=PROJECTION)
+        if document is None:
+            context.abort(grpc.StatusCode.NOT_FOUND, "Filme nao encontrado.")
+        return pb.MovieReply(message="Filme excluido.", movies=[to_movie(document)])
 
-    def list_movies(self, request, field=None):
-        limit = request.limit or 20
-        if limit > 100:
-            raise ValidationError("O limite deve estar entre 1 e 100.")
-        query = {}
-        if field:
-            value = request.filter.strip()
-            if not value:
-                raise ValidationError("O ator ou a categoria não pode ser vazio.")
-            query[field] = {"$regex": "^" + re.escape(value) + "$", "$options": "i"}
-        total = self.collection.count_documents(query)
-        cursor = self.collection.find(query, PROJECTION).sort([("title", 1), ("_id", 1)])
-        movies = [to_movie(doc) for doc in cursor.skip(request.offset).limit(limit)]
-        return pb.MovieList(movies=movies, total=total)
-
-    @rpc_errors
-    def ListMovies(self, request, context):
-        return self.list_movies(request)
-
-    @rpc_errors
     def ListByActor(self, request, context):
-        return self.list_movies(request, "cast")
+        """
+        Lista os filmes em que o ator aparece no elenco.
+        Entrada: request = Filter (nome completo do ator); context = contexto gRPC.
+        Saida: MovieReply com ate 50 filmes em ordem de titulo, ou
+               INVALID_ARGUMENT se o nome vier vazio.
+        """
+        log(context, "ListByActor")
+        return self.list_by("cast", request.value, "Informe o nome do ator.", context)
 
-    @rpc_errors
-    def ListByCategory(self, request, context):
-        return self.list_movies(request, "genres")
+    def ListByGenre(self, request, context):
+        """
+        Lista os filmes de uma categoria (campo genres, ex: Drama, Comedy).
+        Entrada: request = Filter (nome da categoria); context = contexto gRPC.
+        Saida: MovieReply com ate 50 filmes em ordem de titulo, ou
+               INVALID_ARGUMENT se a categoria vier vazia.
+        """
+        log(context, "ListByGenre")
+        return self.list_by("genres", request.value, "Informe a categoria.", context)
+
+    def list_by(self, field, value, empty_message, context):
+        """
+        Lista os filmes cuja lista "field" tem o valor procurado.
+        Entrada: field = "cast" ou "genres"; value = valor procurado;
+                 empty_message = erro se o valor vier vazio; context = contexto gRPC.
+        Saida: MovieReply com ate 50 filmes (pode vir vazio).
+        """
+        value = value.strip()
+        if not value:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, empty_message)
+        cursor = (self.collection.find({field: value}, PROJECTION)
+                  .collation(IGNORE_CASE).sort("title", 1).limit(LIST_LIMIT))
+        movies = [to_movie(document) for document in cursor]
+        message = f"{len(movies)} filme(s) encontrado(s)." if movies else "Nenhum filme encontrado."
+        if len(movies) == LIST_LIMIT:
+            message = f"Mostrando os primeiros {LIST_LIMIT} filmes."
+        return pb.MovieReply(message=message, movies=movies)

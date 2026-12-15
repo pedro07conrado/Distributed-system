@@ -26,7 +26,8 @@ if _version_not_supported:
 
 
 class MovieServiceStub(object):
-    """Cada método é uma chamada remota gRPC, disponível nas duas linguagens.
+    """Chamadas remotas. Os erros (codigo inexistente, campo vazio) voltam como
+    status do gRPC: NOT_FOUND ou INVALID_ARGUMENT, com a mensagem do erro. 
     """
 
     def __init__(self, channel):
@@ -36,84 +37,80 @@ class MovieServiceStub(object):
             channel: A grpc.Channel.
         """
         self.CreateMovie = channel.unary_unary(
-                '/rpcmovies.MovieService/CreateMovie',
-                request_serializer=movies__pb2.CreateMovieRequest.SerializeToString,
-                response_deserializer=movies__pb2.MovieResponse.FromString,
+                '/filmes.MovieService/CreateMovie',
+                request_serializer=movies__pb2.Movie.SerializeToString,
+                response_deserializer=movies__pb2.MovieReply.FromString,
                 _registered_method=True)
         self.GetMovie = channel.unary_unary(
-                '/rpcmovies.MovieService/GetMovie',
+                '/filmes.MovieService/GetMovie',
                 request_serializer=movies__pb2.MovieId.SerializeToString,
-                response_deserializer=movies__pb2.MovieResponse.FromString,
+                response_deserializer=movies__pb2.MovieReply.FromString,
                 _registered_method=True)
         self.UpdateMovie = channel.unary_unary(
-                '/rpcmovies.MovieService/UpdateMovie',
-                request_serializer=movies__pb2.UpdateMovieRequest.SerializeToString,
-                response_deserializer=movies__pb2.MovieResponse.FromString,
+                '/filmes.MovieService/UpdateMovie',
+                request_serializer=movies__pb2.Movie.SerializeToString,
+                response_deserializer=movies__pb2.MovieReply.FromString,
                 _registered_method=True)
         self.DeleteMovie = channel.unary_unary(
-                '/rpcmovies.MovieService/DeleteMovie',
+                '/filmes.MovieService/DeleteMovie',
                 request_serializer=movies__pb2.MovieId.SerializeToString,
-                response_deserializer=movies__pb2.DeleteMovieResponse.FromString,
-                _registered_method=True)
-        self.ListMovies = channel.unary_unary(
-                '/rpcmovies.MovieService/ListMovies',
-                request_serializer=movies__pb2.ListMoviesRequest.SerializeToString,
-                response_deserializer=movies__pb2.MovieList.FromString,
+                response_deserializer=movies__pb2.MovieReply.FromString,
                 _registered_method=True)
         self.ListByActor = channel.unary_unary(
-                '/rpcmovies.MovieService/ListByActor',
-                request_serializer=movies__pb2.FilterRequest.SerializeToString,
-                response_deserializer=movies__pb2.MovieList.FromString,
+                '/filmes.MovieService/ListByActor',
+                request_serializer=movies__pb2.Filter.SerializeToString,
+                response_deserializer=movies__pb2.MovieReply.FromString,
                 _registered_method=True)
-        self.ListByCategory = channel.unary_unary(
-                '/rpcmovies.MovieService/ListByCategory',
-                request_serializer=movies__pb2.FilterRequest.SerializeToString,
-                response_deserializer=movies__pb2.MovieList.FromString,
+        self.ListByGenre = channel.unary_unary(
+                '/filmes.MovieService/ListByGenre',
+                request_serializer=movies__pb2.Filter.SerializeToString,
+                response_deserializer=movies__pb2.MovieReply.FromString,
                 _registered_method=True)
 
 
 class MovieServiceServicer(object):
-    """Cada método é uma chamada remota gRPC, disponível nas duas linguagens.
+    """Chamadas remotas. Os erros (codigo inexistente, campo vazio) voltam como
+    status do gRPC: NOT_FOUND ou INVALID_ARGUMENT, com a mensagem do erro. 
     """
 
     def CreateMovie(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """cadastra (id vazio) 
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def GetMovie(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """busca pelo codigo 
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def UpdateMovie(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """altera os campos preenchidos (id obrigatorio) 
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def DeleteMovie(self, request, context):
-        """Missing associated documentation comment in .proto file."""
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def ListMovies(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """exclui pelo codigo 
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def ListByActor(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """lista por ator 
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def ListByCategory(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+    def ListByGenre(self, request, context):
+        """lista por categoria 
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
@@ -123,49 +120,45 @@ def add_MovieServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'CreateMovie': grpc.unary_unary_rpc_method_handler(
                     servicer.CreateMovie,
-                    request_deserializer=movies__pb2.CreateMovieRequest.FromString,
-                    response_serializer=movies__pb2.MovieResponse.SerializeToString,
+                    request_deserializer=movies__pb2.Movie.FromString,
+                    response_serializer=movies__pb2.MovieReply.SerializeToString,
             ),
             'GetMovie': grpc.unary_unary_rpc_method_handler(
                     servicer.GetMovie,
                     request_deserializer=movies__pb2.MovieId.FromString,
-                    response_serializer=movies__pb2.MovieResponse.SerializeToString,
+                    response_serializer=movies__pb2.MovieReply.SerializeToString,
             ),
             'UpdateMovie': grpc.unary_unary_rpc_method_handler(
                     servicer.UpdateMovie,
-                    request_deserializer=movies__pb2.UpdateMovieRequest.FromString,
-                    response_serializer=movies__pb2.MovieResponse.SerializeToString,
+                    request_deserializer=movies__pb2.Movie.FromString,
+                    response_serializer=movies__pb2.MovieReply.SerializeToString,
             ),
             'DeleteMovie': grpc.unary_unary_rpc_method_handler(
                     servicer.DeleteMovie,
                     request_deserializer=movies__pb2.MovieId.FromString,
-                    response_serializer=movies__pb2.DeleteMovieResponse.SerializeToString,
-            ),
-            'ListMovies': grpc.unary_unary_rpc_method_handler(
-                    servicer.ListMovies,
-                    request_deserializer=movies__pb2.ListMoviesRequest.FromString,
-                    response_serializer=movies__pb2.MovieList.SerializeToString,
+                    response_serializer=movies__pb2.MovieReply.SerializeToString,
             ),
             'ListByActor': grpc.unary_unary_rpc_method_handler(
                     servicer.ListByActor,
-                    request_deserializer=movies__pb2.FilterRequest.FromString,
-                    response_serializer=movies__pb2.MovieList.SerializeToString,
+                    request_deserializer=movies__pb2.Filter.FromString,
+                    response_serializer=movies__pb2.MovieReply.SerializeToString,
             ),
-            'ListByCategory': grpc.unary_unary_rpc_method_handler(
-                    servicer.ListByCategory,
-                    request_deserializer=movies__pb2.FilterRequest.FromString,
-                    response_serializer=movies__pb2.MovieList.SerializeToString,
+            'ListByGenre': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListByGenre,
+                    request_deserializer=movies__pb2.Filter.FromString,
+                    response_serializer=movies__pb2.MovieReply.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
-            'rpcmovies.MovieService', rpc_method_handlers)
+            'filmes.MovieService', rpc_method_handlers)
     server.add_generic_rpc_handlers((generic_handler,))
-    server.add_registered_method_handlers('rpcmovies.MovieService', rpc_method_handlers)
+    server.add_registered_method_handlers('filmes.MovieService', rpc_method_handlers)
 
 
  # This class is part of an EXPERIMENTAL API.
 class MovieService(object):
-    """Cada método é uma chamada remota gRPC, disponível nas duas linguagens.
+    """Chamadas remotas. Os erros (codigo inexistente, campo vazio) voltam como
+    status do gRPC: NOT_FOUND ou INVALID_ARGUMENT, com a mensagem do erro. 
     """
 
     @staticmethod
@@ -182,9 +175,9 @@ class MovieService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/rpcmovies.MovieService/CreateMovie',
-            movies__pb2.CreateMovieRequest.SerializeToString,
-            movies__pb2.MovieResponse.FromString,
+            '/filmes.MovieService/CreateMovie',
+            movies__pb2.Movie.SerializeToString,
+            movies__pb2.MovieReply.FromString,
             options,
             channel_credentials,
             insecure,
@@ -209,9 +202,9 @@ class MovieService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/rpcmovies.MovieService/GetMovie',
+            '/filmes.MovieService/GetMovie',
             movies__pb2.MovieId.SerializeToString,
-            movies__pb2.MovieResponse.FromString,
+            movies__pb2.MovieReply.FromString,
             options,
             channel_credentials,
             insecure,
@@ -236,9 +229,9 @@ class MovieService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/rpcmovies.MovieService/UpdateMovie',
-            movies__pb2.UpdateMovieRequest.SerializeToString,
-            movies__pb2.MovieResponse.FromString,
+            '/filmes.MovieService/UpdateMovie',
+            movies__pb2.Movie.SerializeToString,
+            movies__pb2.MovieReply.FromString,
             options,
             channel_credentials,
             insecure,
@@ -263,36 +256,9 @@ class MovieService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/rpcmovies.MovieService/DeleteMovie',
+            '/filmes.MovieService/DeleteMovie',
             movies__pb2.MovieId.SerializeToString,
-            movies__pb2.DeleteMovieResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def ListMovies(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/rpcmovies.MovieService/ListMovies',
-            movies__pb2.ListMoviesRequest.SerializeToString,
-            movies__pb2.MovieList.FromString,
+            movies__pb2.MovieReply.FromString,
             options,
             channel_credentials,
             insecure,
@@ -317,9 +283,9 @@ class MovieService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/rpcmovies.MovieService/ListByActor',
-            movies__pb2.FilterRequest.SerializeToString,
-            movies__pb2.MovieList.FromString,
+            '/filmes.MovieService/ListByActor',
+            movies__pb2.Filter.SerializeToString,
+            movies__pb2.MovieReply.FromString,
             options,
             channel_credentials,
             insecure,
@@ -331,7 +297,7 @@ class MovieService(object):
             _registered_method=True)
 
     @staticmethod
-    def ListByCategory(request,
+    def ListByGenre(request,
             target,
             options=(),
             channel_credentials=None,
@@ -344,9 +310,9 @@ class MovieService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/rpcmovies.MovieService/ListByCategory',
-            movies__pb2.FilterRequest.SerializeToString,
-            movies__pb2.MovieList.FromString,
+            '/filmes.MovieService/ListByGenre',
+            movies__pb2.Filter.SerializeToString,
+            movies__pb2.MovieReply.FromString,
             options,
             channel_credentials,
             insecure,

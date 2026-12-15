@@ -1,93 +1,26 @@
-# RPC — Gerenciamento de filmes
+# Atividade RPC - Gerenciamento de filmes (Mflix) com gRPC
 
-Servidor em Python e cliente de terminal em Java 17, com comunicação gRPC e banco MongoDB. O sistema permite cadastrar, consultar, atualizar e excluir filmes, além de listar por ator ou categoria.
+Autor: Pedro Conrado. Criado em 06/11/2026, ultima atualizacao em 08/11/2026.
 
-O contrato das chamadas está em `proto/movies.proto`. Os dados são da coleção `sample_mflix.movies`.
+Servidor gRPC em **Python** e cliente de terminal em **Java**. O contrato fica em `proto/movies.proto` (servico `MovieService`). Os filmes ficam na colecao `sample_mflix.movies` do MongoDB.
 
-## Requisitos
+O menu do cliente tem: cadastrar, buscar por codigo, atualizar (so os campos preenchidos), excluir, listar por ator e listar por categoria. Os campos `imdb`, `tomatoes` e `awards` ficam de fora. Codigo inexistente, codigo invalido e campos obrigatorios vazios voltam pro cliente como erro do gRPC (`NOT_FOUND` / `INVALID_ARGUMENT` + mensagem).
 
-- Python 3.11 ou superior.
-- JDK 17 ou superior, com `java` e `javac` no PATH ou `JAVA_HOME` configurado.
-- MongoDB local ou Atlas, com os dados da Mflix.
-
-## Preparar
-
-Na raiz do repositório:
+## Preparar (uma vez, no PowerShell, na pasta `RPC`)
 
 ```powershell
-cd RPC
-.\scripts\setup.ps1
-```
-
-O script instala as dependências Python, gera os stubs e compila o cliente Java em `target/filmes-client.jar`. O Maven Wrapper baixa o Maven e as bibliotecas na primeira execução, por isso é necessário acesso à internet.
-
-## Banco de dados
-
-A conexão padrão é `mongodb://127.0.0.1:27017`, banco `sample_mflix`, coleção `movies`. O MongoDB deve estar rodando antes de iniciar o servidor.
-
-Se não houver MongoDB local, é possível iniciá-lo com Docker Desktop:
-
-```powershell
-docker compose up -d
-```
-
-Para importar os dados em um banco vazio, instale as MongoDB Database Tools, deixe `mongorestore` no PATH e execute:
-
-```powershell
-.\scripts\import-mflix.ps1
-```
-
-Se necessário, informe o caminho do executável com `-RestorePath 'C:\MongoDBTools\bin\mongorestore.exe'`. A importação mantém a coleção existente quando ela já possui filmes.
-
-Para usar outro endereço ou um cluster Atlas, configure as variáveis antes de iniciar o servidor. No Atlas, carregue a amostra `sample_mflix` pelo painel do cluster.
-
-```powershell
-$env:MONGODB_URI = 'mongodb://127.0.0.1:27017'
-$env:MONGODB_DATABASE = 'sample_mflix'
+.\scripts\setup.ps1        # .venv, pip, codigo gRPC do Python e jar do cliente Java
+.\scripts\setup-mongo.ps1  # baixa o MongoDB pra .runtime e importa sample_mflix.movies
 ```
 
 ## Executar
 
-Na pasta `RPC`, inicie o servidor:
-
 ```powershell
-.\.venv\Scripts\python.exe server/server.py
+.\scripts\start-mongo.ps1                    # so se o banco nao estiver rodando
+.\.venv\Scripts\python.exe server/server.py  # terminal 1 (porta 50051)
+java -jar target/filmes-client.jar           # terminal 2
 ```
 
-Em outro terminal, também na pasta `RPC`, abra o cliente:
+Pra desligar o banco: `.\.venv\Scripts\python.exe scripts/stop-mongo.py`.
 
-```powershell
-java -jar target/filmes-client.jar
-```
-
-O cliente abre um menu. O servidor atende em `127.0.0.1:50051`. Para trocar a porta, use `--port` tanto no servidor quanto no cliente.
-
-## Comandos do cliente
-
-Também é possível executar as operações diretamente:
-
-```powershell
-java -jar target/filmes-client.jar listar 5
-java -jar target/filmes-client.jar ator "Tom Hanks" --limit 5
-java -jar target/filmes-client.jar categoria Drama --limit 5
-java -jar target/filmes-client.jar criar examples/filme.json
-java -jar target/filmes-client.jar buscar CODIGO
-java -jar target/filmes-client.jar atualizar CODIGO examples/alteracao.json
-java -jar target/filmes-client.jar excluir CODIGO
-```
-
-Substitua `CODIGO` pelo identificador retornado no cadastro. A atualização altera somente os campos presentes no arquivo JSON. `--json` exibe a resposta completa, e `--offset` permite paginar as consultas por ator ou categoria.
-
-No cadastro, são obrigatórios `title`, `year`, `plot`, `runtime`, `cast`, `genres`, `directors`, `countries` e `type`. Campos de texto e listas não podem ser vazios; `runtime` deve ser positivo. Os campos `imdb`, `tomatoes` e `awards` são ignorados pelo serviço.
-
-Erros retornam ao cliente com uma mensagem e um status gRPC, como `INVALID_ARGUMENT`, `NOT_FOUND` ou `UNAVAILABLE`.
-
-## Testes
-
-Com o MongoDB rodando, execute na pasta `RPC`:
-
-```powershell
-.\scripts\test.ps1
-```
-
-Os testes compilam o cliente Java e verificam as chamadas ao servidor Python. Usam um banco temporário, removido ao terminar, sem alterar `sample_mflix`.
+Requisitos, bibliotecas, exemplo de uso completo e lista de arquivos estao no [README.txt](README.txt).
