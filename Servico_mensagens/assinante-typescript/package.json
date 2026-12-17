@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Assinante de topicos de tweets via RabbitMQ",
   "private": true,
+  "type": "module",
   "scripts": {
     "build": "tsc",
     "assinante": "node dist/assinante.js"
