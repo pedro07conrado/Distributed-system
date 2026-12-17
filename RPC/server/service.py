@@ -7,7 +7,7 @@
               Os campos imdb, tomatoes e awards sao ignorados.
    Autor: Pedro Conrado
    Data de criacao: 06/11/2026
-   Ultima atualizacao: 08/11/2026
+   Ultima atualizacao: 17/12/2026
 """
 
 from datetime import datetime
@@ -18,8 +18,8 @@ import grpc
 from pymongo import ReturnDocument
 from pymongo.collation import Collation
 
-import movies_pb2 as pb
-import movies_pb2_grpc as rpc
+import movies_pb2 as pb          # gerado do .proto: mensagens (Movie, MovieReply...)
+import movies_pb2_grpc as rpc    # gerado do .proto: servico (MovieServiceServicer)
 
 # Campos obrigatorios no cadastro (nome no banco -> nome mostrado no erro).
 REQUIRED_FIELDS = {
@@ -54,6 +54,7 @@ def to_object_id(movie_id, context):
            INVALID_ARGUMENT pro cliente.
     """
     movie_id = movie_id.strip()
+    # context.abort = para a funcao aqui e devolve o erro pro cliente
     if not movie_id:
         context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Informe o codigo do filme.")
     if not ObjectId.is_valid(movie_id):
@@ -133,7 +134,12 @@ def now():
 
 
 class MovieService(rpc.MovieServiceServicer):
-    """Chamadas remotas do MovieService sobre a colecao movies."""
+    """
+    Chamadas remotas do MovieService. Cada metodo com letra maiuscula e uma linha
+    "rpc" do movies.proto, e quem chama esses metodos e o gRPC.
+    Todos recebem a mensagem do cliente (ja decodificada) e o context, usado
+    pra devolver erros.
+    """
 
     def __init__(self, collection):
         """
@@ -154,6 +160,7 @@ class MovieService(rpc.MovieServiceServicer):
         missing = [label for field, label in REQUIRED_FIELDS.items() if field not in document]
         if missing:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Campos obrigatorios vazios: " + ", ".join(missing) + ".")
+        # O servidor preenche esses campos, nao o cliente.
         document["num_mflix_comments"] = 0
         document["lastupdated"] = now()
         document["_id"] = self.collection.insert_one(document).inserted_id
@@ -186,6 +193,7 @@ class MovieService(rpc.MovieServiceServicer):
         if not changes:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Informe pelo menos um campo para alterar.")
         changes["lastupdated"] = now()
+        # $set troca so esses campos; AFTER devolve o filme ja alterado.
         document = self.collection.find_one_and_update(
             {"_id": object_id}, {"$set": changes},
             projection=PROJECTION, return_document=ReturnDocument.AFTER,
@@ -238,6 +246,7 @@ class MovieService(rpc.MovieServiceServicer):
         value = value.strip()
         if not value:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, empty_message)
+        # Acha os filmes que tem o valor na lista, em ordem de titulo, ate o limite.
         cursor = (self.collection.find({field: value}, PROJECTION)
                   .collation(IGNORE_CASE).sort("title", 1).limit(LIST_LIMIT))
         movies = [to_movie(document) for document in cursor]

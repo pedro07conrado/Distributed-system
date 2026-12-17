@@ -1,21 +1,19 @@
 /*
-   Descricao: contrato gRPC entre o servidor (Python) e o cliente (Java). Aqui
-              ficam as chamadas remotas do servico MovieService e as mensagens
-              que elas usam. O codigo das duas linguagens e gerado a partir
-              deste arquivo pelo protoc.
+   Descricao: contrato entre o servidor (Python) e o cliente (Node.js).
+              Diz quais funcoes existem (service) e quais dados elas usam (message).
+                Servidor: o protoc gera movies_pb2.py e movies_pb2_grpc.py daqui.
+                Cliente:  le este arquivo direto, quando inicia.
    Autor: Pedro Conrado
    Data de criacao: 06/11/2026
-   Ultima atualizacao: 08/11/2026
+   Ultima atualizacao: 17/12/2026
 */
 syntax = "proto3";
 
-package filmes;
+package filmes;   /* agrupa os nomes, pra nao confundir com outros .proto */
 
-option java_package = "filmes";
-option java_multiple_files = true;
-
-/* Chamadas remotas. Os erros (codigo inexistente, campo vazio) voltam como
-   status do gRPC: NOT_FOUND ou INVALID_ARGUMENT, com a mensagem do erro. */
+/* SERVICE = as funcoes remotas. Na RED isso nao existe: la tem o enum Operation.
+   Leitura: rpc Funcao (o que o cliente envia) returns (o que o servidor devolve).
+   Erro nao fica na resposta: volta como status do gRPC (NOT_FOUND, INVALID_ARGUMENT). */
 service MovieService {
   rpc CreateMovie (Movie) returns (MovieReply);    /* cadastra (id vazio) */
   rpc GetMovie (MovieId) returns (MovieReply);     /* busca pelo codigo */
@@ -25,7 +23,9 @@ service MovieService {
   rpc ListByGenre (Filter) returns (MovieReply);   /* lista por categoria */
 }
 
-/* Campos da colecao movies da Mflix (sem imdb, tomatoes e awards). */
+/* MESSAGE = formato dos dados. O numero (= 1, = 2...) identifica o campo nos
+   bytes, no lugar do nome. "repeated" = lista.
+   Campos da colecao movies da Mflix (sem imdb, tomatoes e awards). */
 message Movie {
   string id = 1;                  /* _id do MongoDB (24 caracteres) */
   string title = 2;

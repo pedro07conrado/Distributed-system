@@ -56,6 +56,7 @@ def receive_message(sock):
     header = read_exact(sock, 4)
     if header is None:
         return None
+    # garanto o big endian 
     size = struct.unpack("!I", header)[0]
     if size > MAX_MESSAGE_SIZE:
         raise ProtocolError(f"tamanho de mensagem invalido: {size}")
@@ -78,4 +79,5 @@ def send_message(sock, message):
         None.
     """
     body = message.SerializeToString()
+    # ! inidca a ordem de bytes de rede (big endian), e o I indica um inteiro sem sinal de 4 bytes
     sock.sendall(struct.pack("!I", len(body)) + body)

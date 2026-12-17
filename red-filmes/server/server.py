@@ -97,7 +97,7 @@ class ClientHandler(socketserver.BaseRequestHandler):
         logging.info("Cliente conectado: %s", client)
         try:
             while True:
-                data = receive_message(self.request)
+                data = receive_message(self.request) # socket conectado àquele cliente específico
                 if data is None:
                     break
                 send_message(self.request, answer(self.server.service, data, client))
@@ -141,6 +141,7 @@ def main():
     try:
         mongo.admin.command("ping")
         collection = mongo[os.environ.get("MONGODB_DATABASE", "sample_mflix")].movies
+        # cria uma instancia do serviço e passa para ela a referencia da colecao do MongoDB
         with MovieServer((args.host, args.port), MovieService(collection)) as server:
             print(f"Servidor ouvindo em {args.host}:{args.port}", flush=True)
             print(f"Colecao movies com {collection.estimated_document_count()} filmes", flush=True)

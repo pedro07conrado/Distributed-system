@@ -27,13 +27,15 @@ import java.util.Map;
  * fecha, o cliente sai da lista.
  */
 public class PeerRegistry {
+    // mantem a lista de clientes conectados, indexada pelo apelido
     private static final Map<String, Client> clients = new HashMap<>();
 
     /**
      * Client: dados de um cliente registrado (conexao TCP, canal de escrita, IP e
      * porta UDP onde ele recebe mensagens do chat).
      */
-    private record Client(Socket socket, PrintWriter output, String host, int port) { }
+    private record Client(Socket socket, PrintWriter output, String host, int port) {
+    }
 
     /**
      * Metodo principal. Abre o ServerSocket e cria uma thread pra cada cliente
@@ -65,10 +67,12 @@ public class PeerRegistry {
     private static void serve(Socket socket) {
         String nickname = null;
         try (socket;
-             BufferedReader input = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
-             PrintWriter output = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8)) {
+                BufferedReader input = new BufferedReader(
+                        new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+                PrintWriter output = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8)) {
             String line = input.readLine();
-            if (line == null) return;
+            if (line == null)
+                return;
             String[] parts = line.split(" ", -1);
             if (parts.length != 3 || !parts[0].equals("JOIN")) {
                 output.println("ERROR registro invalido");
@@ -92,7 +96,8 @@ public class PeerRegistry {
                 output.println("OK");
                 broadcast();
             }
-            while (input.readLine() != null) { /* conexão aberta indica presença */ }
+            while (input.readLine() != null) {
+                /* conexão aberta indica presença */ }
         } catch (IllegalArgumentException | IOException e) {
             System.err.println("Cliente desconectado: " + e.getMessage());
         } finally {

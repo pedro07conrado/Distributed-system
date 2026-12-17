@@ -242,7 +242,9 @@ async function addFile(socket, reader, filename) {
       return;
     }
     sendRequest(socket, ADD_FILE, name);
+    //reserva os 4 bytes na memoria 
     const sizeBytes = Buffer.alloc(4);
+    //escreve um inteiro sem sinal de 32 bits em big enndian 
     sizeBytes.writeUInt32BE(size);
     socket.write(sizeBytes);
     const fileReader = new BufferedFileReader(file);

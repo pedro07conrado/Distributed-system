@@ -11,6 +11,7 @@
 
 syntax = "proto3";
 
+// funciona como um namespace, uma forma de organizar e identificar tipos que estamos criando.
 package red;
 
 // Campos de um filme da colecao movies (sem imdb, tomatoes e awards).

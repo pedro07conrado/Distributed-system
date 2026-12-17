@@ -1,11 +1,11 @@
 """
    Descricao: servidor gRPC (Python) do gerenciamento de filmes. Conecta no
               MongoDB, registra o MovieService (service.py) e fica esperando
-              as chamadas remotas do cliente Java.
+              as chamadas remotas do cliente Node.js.
               Uso: python server/server.py [--host IP] [--port PORTA]
    Autor: Pedro Conrado
    Data de criacao: 06/11/2026
-   Ultima atualizacao: 08/11/2026
+   Ultima atualizacao: 17/12/2026
 """
 
 import argparse
@@ -16,7 +16,7 @@ import grpc
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
-import movies_pb2_grpc as rpc
+import movies_pb2_grpc as rpc   # gerado do movies.proto (parte do service)
 from service import MovieService
 
 
@@ -33,6 +33,7 @@ def main():
     args = parser.parse_args()
 
     mongo = MongoClient(os.environ.get("MONGODB_URI", "mongodb://127.0.0.1:27017"), serverSelectionTimeoutMS=3000)
+    # Conecta no banco e pega a colecao movies.
     collection = mongo[os.environ.get("MONGODB_DATABASE", "sample_mflix")].movies
     try:
         total = collection.estimated_document_count()
@@ -40,15 +41,17 @@ def main():
         print("Nao foi possivel conectar ao MongoDB. Rode antes: .\\scripts\\start-mongo.ps1")
         return
 
-    # Cada chamada e atendida por uma thread (ate 10 ao mesmo tempo).
+    # 1) Cria o servidor: cada chamada usa uma thread (ate 10 ao mesmo tempo).
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=10))
+    # 2) Registra o servico: diz ao gRPC qual classe responde as chamadas.
     rpc.add_MovieServiceServicer_to_server(MovieService(collection), server)
+    # 3) Abre a porta (insecure = sem criptografia TLS) e comeca a atender.
     server.add_insecure_port(f"{args.host}:{args.port}")
     server.start()
     print(f"Servidor gRPC ouvindo em {args.host}:{args.port}", flush=True)
     print(f"Colecao movies com {total} filmes", flush=True)
     try:
-        server.wait_for_termination()
+        server.wait_for_termination()   # fica esperando chamadas
     except KeyboardInterrupt:
         server.stop(0)
         print("Servidor encerrado.")

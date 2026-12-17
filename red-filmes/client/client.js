@@ -158,6 +158,7 @@ function printResponse(response, asList) {
  * @param {function(string): Promise<string>} ask funcao de pergunta
  * @returns {Promise<object|null>} dados do Request, ou null se a opcao for invalida
  */
+// monta a solicitação (Request) com base na opção escolhida pelo usuário
 async function buildRequest(option, ask) {
   switch (option) {
     case "1":

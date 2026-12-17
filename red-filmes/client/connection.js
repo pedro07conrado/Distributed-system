@@ -8,9 +8,9 @@
  * Atualizacoes: 27/11/2026
  */
 
-const net = require("node:net");
-const path = require("node:path");
-const protobuf = require("protobufjs");
+const net = require("node:net"); // Comunicação através de sockets TCP.
+const path = require("node:path"); // Manipulação de caminhos de arquivos.
+const protobuf = require("protobufjs"); // Trabalhar com Protocol Buffers no JavaScript.
 
 // Tipos carregados do mesmo .proto que o servidor usa.
 const root = protobuf.loadSync(path.join(__dirname, "..", "proto", "movies.proto"));
@@ -49,6 +49,7 @@ class Connection {
   static open(host, port) {
     return new Promise((resolve, reject) => {
       const socket = net.createConnection({ host, port });
+      //e a conexão for bem-sucedida
       socket.once("connect", () => resolve(new Connection(socket)));
       socket.once("error", () => reject(new Error(`Nao foi possivel conectar em ${host}:${port}. O servidor esta rodando?`)));
     });
@@ -61,6 +62,7 @@ class Connection {
    * @returns {Promise<object>} Response decodificado, com status em texto (ex: "OK", "NOT_FOUND")
    */
   async send(requestData) {
+    // cria um msg protobuf a partir do objeto, encode codifica a msg na representacao binaria do protobug e finish finaliza a codificacao e retorna os bytes.
     const body = Request.encode(Request.create(requestData)).finish();
     const header = Buffer.alloc(4);
     header.writeUInt32BE(body.length);
@@ -68,12 +70,13 @@ class Connection {
 
     const size = (await this.read(4)).readUInt32BE();
     const responseBody = await this.read(size);
+    // desserialização - unmarshalling. 
     return Response.toObject(Response.decode(responseBody), { enums: String, arrays: true, defaults: true });
   }
 
   /**
    * Le exatamente "size" bytes, esperando chegar se ainda nao tiver tudo.
-   *
+   * informa quantos bytes precisamos 
    * @param {number} size quantidade de bytes
    * @returns {Promise<Buffer>} bytes lidos; rejeita se a conexao cair
    */

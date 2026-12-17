@@ -2,12 +2,12 @@
  ATIVIDADE RPC - GERENCIAMENTO DE FILMES (Mflix) com gRPC
  Autor: Pedro Conrado
  Data de criacao: 06/11/2026
- Ultima atualizacao: 08/11/2026
+ Ultima atualizacao: 17/12/2026
 ==============================================================================
 
 O QUE E
 -------
-Servidor gRPC em Python + cliente de terminal em Java. O servidor guarda os
+Servidor gRPC em Python + cliente de terminal em JavaScript (Node.js). O servidor guarda os
 filmes na colecao "movies" da base de exemplo Mflix do MongoDB
 (sample_mflix.movies, uns 21 mil filmes).
 
@@ -38,18 +38,17 @@ REQUISITOS
 ----------
 - Windows (os scripts sao PowerShell)
 - Python 3.11 ou superior, pro servidor
-- JDK 17 ou superior (java no PATH), pro cliente
+- Node.js 18 ou superior, pro cliente
 - Internet na primeira vez (baixa as bibliotecas e o MongoDB)
 
-COMO COMPILAR
--------------
+COMO COMPILAR / PREPARAR
+------------------------
 Abra o PowerShell nesta pasta (RPC) e rode uma vez so:
 
   .\scripts\setup.ps1
-      cria o ambiente Python (.venv), instala as bibliotecas, gera o codigo
-      gRPC do Python (server/movies_pb2.py e server/movies_pb2_grpc.py) e
-      compila o cliente Java com o Maven Wrapper (nao precisa instalar o
-      Maven), gerando target/filmes-client.jar
+      cria o ambiente Python (.venv), instala as bibliotecas (pip e npm) e
+      gera o codigo gRPC do Python (server/movies_pb2.py e
+      server/movies_pb2_grpc.py)
 
   .\scripts\setup-mongo.ps1
       baixa o MongoDB 8.0 pra pasta .runtime (nao instala nada no Windows),
@@ -61,18 +60,22 @@ Abra o PowerShell nesta pasta (RPC) e rode uma vez so:
 Se o PowerShell bloquear os scripts, rode antes (vale so pra esse terminal):
   Set-ExecutionPolicy -Scope Process Bypass
 
+O cliente e JavaScript, entao nao precisa compilar (ele le o movies.proto na
+hora). Se mudar o proto/movies.proto, gere o codigo Python de novo com:
+  .\.venv\Scripts\python.exe -m grpc_tools.protoc -I proto --python_out=server --grpc_python_out=server proto/movies.proto
+
 COMO EXECUTAR
 -------------
 Sempre a partir desta pasta (RPC).
 
   Banco (se reiniciou o PC):  .\scripts\start-mongo.ps1
   Terminal 1 (servidor):      .\.venv\Scripts\python.exe server/server.py
-  Terminal 2 (cliente):       java -jar target/filmes-client.jar
-  Terminal 3 (opcional, outro cliente ao mesmo tempo): java -jar target/filmes-client.jar
+  Terminal 2 (cliente):       node client/client.js
+  Terminal 3 (opcional, outro cliente ao mesmo tempo): node client/client.js
 
 Porta padrao: 50051. Pra trocar:
   .\.venv\Scripts\python.exe server/server.py --port 50052
-  java -jar target/filmes-client.jar 127.0.0.1 50052
+  node client/client.js 127.0.0.1 50052
 
 Pra conectar de outra maquina, suba o servidor com --host 0.0.0.0 e no
 cliente troque 127.0.0.1 pelo IP do servidor.
@@ -88,13 +91,10 @@ Servidor (Python, requirements.txt):
 - protobuf: as mensagens Protocol Buffers que o gRPC usa.
 - pymongo: driver oficial do MongoDB (cadastrar, buscar, alterar, excluir e
   listar os filmes).
-Cliente (Java, pom.xml, baixadas pelo Maven):
-- grpc-stub, grpc-protobuf e grpc-okhttp: o gRPC do Java (o stub que faz as
-  chamadas remotas e a conexao HTTP/2 com o servidor).
-- protobuf-java: as mensagens Protocol Buffers no Java.
-- javax.annotation-api: anotacao usada pelo codigo que o gRPC gera.
-- protobuf-maven-plugin: gera as classes Java a partir do proto na compilacao.
-- maven-shade-plugin: junta o cliente e as bibliotecas num jar so.
+Cliente (Node.js, package.json):
+- @grpc/grpc-js: o gRPC do Node.js. Cria o stub, que faz as chamadas remotas, e
+  cuida da conexao HTTP/2 com o servidor.
+- @grpc/proto-loader: le o movies.proto e entrega o contrato pro grpc-js.
 
 EXEMPLO DE USO
 --------------
@@ -106,7 +106,7 @@ Servidor:
   ...
 
 Cliente (o menu aparece antes de cada opcao, aqui so mostra a primeira vez):
-  > java -jar target/filmes-client.jar
+  > node client/client.js
   Cliente usando o servidor gRPC 127.0.0.1:50051
 
   ========= Filmes Mflix (gRPC) =========
@@ -201,8 +201,9 @@ ARQUIVOS
   server/service.py         chamadas remotas: valida os campos e faz o CRUD/listagens no MongoDB
   server/movies_pb2.py      codigo gerado pelo protoc (mensagens, nao editar)
   server/movies_pb2_grpc.py codigo gerado pelo protoc (servico, nao editar)
-  client/MovieClient.java   cliente: menu, perguntas e chamadas remotas
-  pom.xml, mvnw, mvnw.cmd   compilacao do cliente Java (Maven Wrapper)
+  client/client.js          cliente: menu, perguntas e qual funcao remota chamar
+  client/connection.js      parte gRPC do cliente: le o .proto, cria o stub e chama
+  package.json              bibliotecas do cliente Node.js
   requirements.txt          bibliotecas do servidor Python
   scripts/setup.ps1         instala tudo e compila
   scripts/setup-mongo.ps1   baixa o MongoDB e importa os filmes

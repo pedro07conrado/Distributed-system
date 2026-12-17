@@ -1,0 +1,16 @@
+{
+  "name": "rpc-filmes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cliente gRPC para a atividade RPC",
+  "scripts": {
+    "start": "node client/client.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "1.14.7",
+    "@grpc/proto-loader": "0.8.1"
+  }
+}

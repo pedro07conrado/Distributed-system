@@ -26,8 +26,9 @@ if _version_not_supported:
 
 
 class MovieServiceStub(object):
-    """Chamadas remotas. Os erros (codigo inexistente, campo vazio) voltam como
-    status do gRPC: NOT_FOUND ou INVALID_ARGUMENT, com a mensagem do erro. 
+    """SERVICE = as funcoes remotas. Na RED isso nao existe: la tem o enum Operation.
+    Leitura: rpc Funcao (o que o cliente envia) returns (o que o servidor devolve).
+    Erro nao fica na resposta: volta como status do gRPC (NOT_FOUND, INVALID_ARGUMENT). 
     """
 
     def __init__(self, channel):
@@ -69,8 +70,9 @@ class MovieServiceStub(object):
 
 
 class MovieServiceServicer(object):
-    """Chamadas remotas. Os erros (codigo inexistente, campo vazio) voltam como
-    status do gRPC: NOT_FOUND ou INVALID_ARGUMENT, com a mensagem do erro. 
+    """SERVICE = as funcoes remotas. Na RED isso nao existe: la tem o enum Operation.
+    Leitura: rpc Funcao (o que o cliente envia) returns (o que o servidor devolve).
+    Erro nao fica na resposta: volta como status do gRPC (NOT_FOUND, INVALID_ARGUMENT). 
     """
 
     def CreateMovie(self, request, context):
@@ -157,8 +159,9 @@ def add_MovieServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class MovieService(object):
-    """Chamadas remotas. Os erros (codigo inexistente, campo vazio) voltam como
-    status do gRPC: NOT_FOUND ou INVALID_ARGUMENT, com a mensagem do erro. 
+    """SERVICE = as funcoes remotas. Na RED isso nao existe: la tem o enum Operation.
+    Leitura: rpc Funcao (o que o cliente envia) returns (o que o servidor devolve).
+    Erro nao fica na resposta: volta como status do gRPC (NOT_FOUND, INVALID_ARGUMENT). 
     """
 
     @staticmethod
